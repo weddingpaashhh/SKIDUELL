@@ -1,24 +1,32 @@
 import { useState, useEffect } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabaseClient';
+import { useAuth } from '../context/AuthContext';
+import { playSound } from '../utils/sound';
 import '../styles/HostPage.css';
 
 export default function HostPage() {
   const { code } = useParams();
+  const navigate = useNavigate();
+  const { profile } = useAuth();
+  const soundEnabled = profile?.sound_enabled ?? true;
+
   const [room, setRoom] = useState(null);
   const [players, setPlayers] = useState([]);
   const [categories, setCategories] = useState([]);
   const [questions, setQuestions] = useState([]);
 
-  // Tabs: 'game' | 'editor'
+  // Tabs: 'game' | 'builder' | 'editor'
   const [activeTab, setActiveTab] = useState('game');
 
   // Spiel-States
   const [activeQuestion, setActiveQuestion] = useState(null);
   const [stealSecondsLeft, setStealSecondsLeft] = useState(0);
   const [showAnswer, setShowAnswer] = useState(false);
+  const [statsSaved, setStatsSaved] = useState(false);
 
-  // Editor-States (direkt im Host integriert)
+  // Builder & Editor States
+  const [builderBoard, setBuilderBoard] = useState(1);
   const [editorBoard, setEditorBoard] = useState(1);
   const [catTitle, setCatTitle] = useState('');
   const [selectedCatId, setSelectedCatId] = useState('');
@@ -36,10 +44,16 @@ export default function HostPage() {
     const channel = supabase
       .channel(`host_room_${room.id}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'rooms', filter: `id=eq.${room.id}` }, (payload) => {
+        if (payload.new.status === 'steal_buzzed' && room.status !== 'steal_buzzed') {
+          playSound('buzz', soundEnabled);
+        }
         setRoom(payload.new);
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'players', filter: `room_id=eq.${room.id}` }, () => {
         fetchPlayers(room.id);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'categories' }, () => {
+        fetchQuestionsAndCategories();
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'questions' }, () => {
         fetchQuestionsAndCategories();
@@ -49,7 +63,7 @@ export default function HostPage() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [room?.id]);
+  }, [room?.id, room?.status, soundEnabled]);
 
   useEffect(() => {
     if (room?.status !== 'steal_open' || !room?.steal_ends_at) {
@@ -64,12 +78,15 @@ export default function HostPage() {
         clearInterval(interval);
         handleStealTimeout();
       } else {
+        if (diff <= 3 && diff !== stealSecondsLeft) {
+          playSound('tick', soundEnabled);
+        }
         setStealSecondsLeft(diff);
       }
-    }, 200);
+    }, 250);
 
     return () => clearInterval(interval);
-  }, [room?.status, room?.steal_ends_at]);
+  }, [room?.status, room?.steal_ends_at, stealSecondsLeft]);
 
   async function fetchAll() {
     const { data: roomData } = await supabase.from('rooms').select('*').eq('code', code).single();
@@ -98,9 +115,55 @@ export default function HostPage() {
     }
   }
 
+  // --- BOARD-BUILDER & MIXER ---
+  function getSelectedIdsForBoard(bNum) {
+    const raw = bNum === 1 ? room?.board1_category_ids : room?.board2_category_ids;
+    if (raw && raw.length > 0) return raw;
+    return categories.filter((c) => c.board_number === bNum).slice(0, 6).map((c) => c.id);
+  }
+
+  async function updateSelectedBoardCategories(bNum, newIds) {
+    const field = bNum === 1 ? 'board1_category_ids' : 'board2_category_ids';
+    await supabase.from('rooms').update({ [field]: newIds }).eq('id', room.id);
+  }
+
+  async function toggleCategoryInBoard(bNum, catId) {
+    const current = getSelectedIdsForBoard(bNum);
+    if (current.includes(catId)) {
+      await updateSelectedBoardCategories(bNum, current.filter((id) => id !== catId));
+    } else if (current.length < 6) {
+      await updateSelectedBoardCategories(bNum, [...current, catId]);
+    } else {
+      alert('Es sind bereits 6 Kategorien ausgewählt! Entferne oder tausche erst eine aus.');
+    }
+  }
+
+  async function swapSingleCategory(bNum, oldCatId) {
+    const current = getSelectedIdsForBoard(bNum);
+    const pool = categories.filter((c) => c.board_number === bNum && !current.includes(c.id));
+    if (pool.length === 0) {
+      alert('Keine weiteren ungenutzten Kategorien für dieses Board vorhanden!');
+      return;
+    }
+    const randomReplacement = pool[Math.floor(Math.random() * pool.length)];
+    const updated = current.map((id) => (id === oldCatId ? randomReplacement.id : id));
+    await updateSelectedBoardCategories(bNum, updated);
+  }
+
+  async function shuffleEntireBoard(bNum) {
+    const pool = [...categories.filter((c) => c.board_number === bNum)];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    const picked = pool.slice(0, 6).map((c) => c.id);
+    await updateSelectedBoardCategories(bNum, picked);
+  }
+
   // --- SPIEL-LOGIK ---
   async function startGame() {
     const firstPlayerId = players[0]?.id || null;
+    setActiveTab('game');
     await supabase.from('rooms').update({ status: 'board', active_player_id: firstPlayerId }).eq('id', room.id);
   }
 
@@ -143,11 +206,13 @@ export default function HostPage() {
   }
 
   async function handlePrimaryCorrect() {
+    playSound('correct', soundEnabled);
     await updatePlayerScore(room.active_player_id, activeQuestion.points);
     await finishQuestion(getNextPlayerId(room.active_player_id));
   }
 
   async function handlePrimaryWrong() {
+    playSound('wrong', soundEnabled);
     const penalty = Math.floor(activeQuestion.points / 2);
     await updatePlayerScore(room.active_player_id, -penalty);
 
@@ -164,25 +229,40 @@ export default function HostPage() {
 
   async function handleStealTimeout() {
     if (room?.status !== 'steal_open') return;
+    playSound('wrong', soundEnabled);
     await supabase.from('rooms').update({ status: 'reveal', steal_ends_at: null }).eq('id', room.id);
     setShowAnswer(true);
   }
 
   async function handleStealCorrect() {
+    playSound('correct', soundEnabled);
     await updatePlayerScore(room.buzzed_player_id, activeQuestion.points);
+
+    // Steal-Statistik im Profil hochzählen
+    const stealer = players.find((p) => p.id === room.buzzed_player_id);
+    if (stealer?.profile_id) {
+      const { data: prof } = await supabase.from('profiles').select('steals_won').eq('id', stealer.profile_id).single();
+      if (prof) {
+        await supabase.from('profiles').update({ steals_won: (prof.steals_won || 0) + 1 }).eq('id', stealer.profile_id);
+      }
+    }
+
     await finishQuestion(getNextPlayerId(room.active_player_id));
   }
 
   async function handleStealWrong() {
+    playSound('wrong', soundEnabled);
     const penalty = Math.floor(activeQuestion.points / 2);
     await updatePlayerScore(room.buzzed_player_id, -penalty);
     await finishQuestion(getNextPlayerId(room.active_player_id));
   }
 
   async function finishQuestion(nextPlayerId) {
-    if (activeQuestion) {
-      await supabase.from('questions').update({ is_played: true }).eq('id', activeQuestion.id);
-    }
+    const currentPlayed = room.played_question_ids || [];
+    const updatedPlayed = activeQuestion && !currentPlayed.includes(activeQuestion.id)
+      ? [...currentPlayed, activeQuestion.id]
+      : currentPlayed;
+
     setActiveQuestion(null);
     setShowAnswer(false);
     await supabase
@@ -193,12 +273,38 @@ export default function HostPage() {
         buzzed_player_id: null,
         steal_ends_at: null,
         active_player_id: nextPlayerId || room.active_player_id,
+        played_question_ids: updatedPlayed,
       })
       .eq('id', room.id);
-    fetchQuestionsAndCategories();
   }
 
-  // --- EDITOR-LOGIK (im Host integriert) ---
+  // Spiel beenden & Statistiken in Profiles speichern
+  async function endGameAndSaveStats() {
+    playSound('win', soundEnabled);
+    await supabase.from('rooms').update({ status: 'finished' }).eq('id', room.id);
+
+    if (statsSaved || players.length === 0) return;
+    setStatsSaved(true);
+
+    const maxScore = Math.max(...players.map((p) => p.score));
+    for (const p of players) {
+      if (!p.profile_id) continue;
+      const { data: prof } = await supabase.from('profiles').select('*').eq('id', p.profile_id).single();
+      if (!prof) continue;
+
+      const isWinner = p.score === maxScore && maxScore > 0;
+      await supabase
+        .from('profiles')
+        .update({
+          games_played: (prof.games_played || 0) + 1,
+          wins: (prof.wins || 0) + (isWinner ? 1 : 0),
+          total_points: (prof.total_points || 0) + Math.max(0, p.score),
+        })
+        .eq('id', p.profile_id);
+    }
+  }
+
+  // --- EDITOR-LOGIK ---
   async function handleAddCategory(e) {
     e.preventDefault();
     if (!catTitle.trim()) return;
@@ -237,26 +343,33 @@ export default function HostPage() {
     fetchQuestionsAndCategories();
   }
 
-  async function handleResetPlayed() {
-    await supabase.from('questions').update({ is_played: false }).neq('id', '00000000-0000-0000-0000-000000000000');
-    fetchQuestionsAndCategories();
-  }
-
   if (!room) return <div className="host-layout">Lade Raum {code}...</div>;
 
   const activePlayer = players.find((p) => p.id === room.active_player_id);
   const buzzedPlayer = players.find((p) => p.id === room.buzzed_player_id);
-  const boardCategories = categories.filter((c) => c.board_number === room.board_number).slice(0, 6);
+  const playedIds = room.played_question_ids || [];
+
+  const activeBoardIds = getSelectedIdsForBoard(room.board_number);
+  const boardCategories = activeBoardIds
+    .map((id) => categories.find((c) => c.id === id))
+    .filter(Boolean);
   const pointRows = room.board_number === 1 ? [100, 200, 300, 400, 500] : [200, 400, 600, 800, 1000];
+
+  const builderSelectedIds = getSelectedIdsForBoard(builderBoard);
+  const builderPool = categories.filter((c) => c.board_number === builderBoard);
 
   const editorCategories = categories.filter((c) => c.board_number === editorBoard);
   const editorPointOptions = editorBoard === 1 ? [100, 200, 300, 400, 500] : [200, 400, 600, 800, 1000];
+  const sortedLeaderboard = [...players].sort((a, b) => b.score - a.score);
 
   return (
     <div className="host-layout">
       <header className="host-topbar">
-        <div>
-          Raumcode: <span className="host-code-badge">{room.code}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <button className="btn-secondary" onClick={() => navigate('/')}>←</button>
+          <div>
+            Raumcode: <span className="host-code-badge">{room.code}</span>
+          </div>
         </div>
 
         <div className="host-controls">
@@ -267,13 +380,19 @@ export default function HostPage() {
             Spielfeld
           </button>
           <button
+            className={activeTab === 'builder' ? 'btn-primary' : 'btn-secondary'}
+            onClick={() => setActiveTab('builder')}
+          >
+            Board-Builder ({builderSelectedIds.length}/6)
+          </button>
+          <button
             className={activeTab === 'editor' ? 'btn-primary' : 'btn-secondary'}
             onClick={() => setActiveTab('editor')}
           >
-            Fragen & Zitate ({categories.length} Kat.)
+            Fragen & Zitate ({categories.length})
           </button>
 
-          {activeTab === 'game' && (
+          {activeTab === 'game' && room.status !== 'lobby' && room.status !== 'finished' && (
             <>
               <button
                 className={room.board_number === 1 ? 'btn-primary' : 'btn-secondary'}
@@ -287,30 +406,108 @@ export default function HostPage() {
               >
                 Board 2
               </button>
+              <button
+                style={{ background: '#f59e0b', color: '#000', padding: '8px 14px' }}
+                onClick={endGameAndSaveStats}
+              >
+                Siegerehrung
+              </button>
             </>
           )}
         </div>
       </header>
 
-      {activeTab === 'editor' ? (
-        <div className="host-editor-container">
-          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+      {/* TAB 2: BOARD-BUILDER & KATEGORIE-MIXER */}
+      {activeTab === 'builder' ? (
+        <div className="builder-container">
+          <div className="builder-header-bar">
             <div className="host-controls">
               <button
-                className={editorBoard === 1 ? 'btn-primary' : 'btn-secondary'}
-                onClick={() => { setEditorBoard(1); setPoints(100); }}
+                className={builderBoard === 1 ? 'btn-primary' : 'btn-secondary'}
+                onClick={() => setBuilderBoard(1)}
               >
-                Board 1 (100 – 500)
+                Board 1 Deck (100–500)
               </button>
               <button
-                className={editorBoard === 2 ? 'btn-primary' : 'btn-secondary'}
-                onClick={() => { setEditorBoard(2); setPoints(200); }}
+                className={builderBoard === 2 ? 'btn-primary' : 'btn-secondary'}
+                onClick={() => setBuilderBoard(2)}
               >
-                Board 2 (200 – 1000)
+                Board 2 Deck (200–1000)
               </button>
             </div>
-            <button onClick={handleResetPlayed} style={{ background: '#f59e0b', color: '#000', padding: '8px 14px' }}>
-              Alle Fragen wieder freischalten
+            <button
+              style={{ background: '#8b5cf6', color: '#fff', padding: '10px 16px' }}
+              onClick={() => shuffleEntireBoard(builderBoard)}
+            >
+              🎲 Komplettes Board neu mischen
+            </button>
+          </div>
+
+          <h3>Aktive 6 Spalten auf Board {builderBoard}:</h3>
+          <div className="builder-selected-slots">
+            {builderSelectedIds.map((id, index) => {
+              const cat = categories.find((c) => c.id === id);
+              if (!cat) return null;
+              return (
+                <div key={id} className="slot-card">
+                  <div style={{ fontSize: '0.75rem', color: '#93c5fd' }}>Spalte {index + 1}</div>
+                  <strong>{cat.title}</strong>
+                  <div className="slot-actions">
+                    <button
+                      className="score-mini-btn"
+                      onClick={() => swapSingleCategory(builderBoard, id)}
+                    >
+                      🔄 Tauschen
+                    </button>
+                    <button
+                      className="score-mini-btn"
+                      style={{ color: '#fca5a5' }}
+                      onClick={() => toggleCategoryInBoard(builderBoard, id)}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <h3>Alle verfügbaren Kategorien (anklicken zum Hinzufügen/Entfernen):</h3>
+          <div className="pool-grid">
+            {builderPool.map((cat) => {
+              const isSelected = builderSelectedIds.includes(cat.id);
+              const qCount = questions.filter((q) => q.category_id === cat.id).length;
+              return (
+                <div
+                  key={cat.id}
+                  className={`pool-item ${isSelected ? 'selected' : ''}`}
+                  onClick={() => toggleCategoryInBoard(builderBoard, cat.id)}
+                >
+                  <div>
+                    <strong>{cat.title}</strong>
+                    <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>{qCount} Fragen</div>
+                  </div>
+                  <span>{isSelected ? '✅ Aktiv' : '+ Wählen'}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : activeTab === 'editor' ? (
+        /* TAB 3: FRAGEN & ZITATE EDITOR */
+        <div className="host-editor-container">
+          <div className="host-controls">
+            <button
+              className={editorBoard === 1 ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => { setEditorBoard(1); setPoints(100); }}
+            >
+              Board 1 (100 – 500)
+            </button>
+            <button
+              className={editorBoard === 2 ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => { setEditorBoard(2); setPoints(200); }}
+            >
+              Board 2 (200 – 1000)
             </button>
           </div>
 
@@ -318,7 +515,7 @@ export default function HostPage() {
             <form className="editor-card" onSubmit={handleAddCategory}>
               <h3>Neue Kategorie (Board {editorBoard})</h3>
               <input
-                placeholder="z. B. Legendäre Zitate"
+                placeholder="z. B. Legendäre Hüttenzitate"
                 value={catTitle}
                 onChange={(e) => setCatTitle(e.target.value)}
               />
@@ -372,7 +569,7 @@ export default function HostPage() {
                   .map((q) => (
                     <div key={q.id} className="editor-question-item">
                       <div className="editor-question-top">
-                        <span>{q.points} Punkte {q.is_played ? '(gespielt)' : ''}</span>
+                        <span>{q.points} Punkte</span>
                         <button onClick={() => handleDeleteQuestion(q.id)} className="btn-delete-small">
                           Löschen
                         </button>
@@ -385,56 +582,89 @@ export default function HostPage() {
             ))}
           </div>
         </div>
-      ) : room.status === 'lobby' ? (
+      ) : room.status === 'finished' ? (
+        /* SIEGEREHRUNG PODIUM */
         <div className="host-lobby-box">
-          <h2>Warte auf Spieler...</h2>
+          <h1 style={{ color: '#facc15', fontSize: '2.4rem' }}>🏆 Siegerehrung!</h1>
+          <div className="host-lobby-players" style={{ flexDirection: 'column', width: '100%', maxWidth: '460px' }}>
+            {sortedLeaderboard.map((p, idx) => (
+              <div
+                key={p.id}
+                className="lobby-player-chip"
+                style={{
+                  justifyContent: 'space-between',
+                  borderColor: idx === 0 ? '#facc15' : '#334155',
+                  padding: '14px 20px',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <span>{idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`}</span>
+                  {p.avatar_url && <img src={p.avatar_url} alt="" className="chip-avatar" />}
+                  <span>{p.name}</span>
+                </div>
+                <strong style={{ color: p.score >= 0 ? '#22c55e' : '#ef4444' }}>{p.score} Pkt.</strong>
+              </div>
+            ))}
+          </div>
+          <div className="host-controls">
+            <button className="btn-secondary" onClick={() => switchBoard(room.board_number)}>
+              Zurück zum Board
+            </button>
+            <button className="btn-primary" onClick={() => navigate('/')}>
+              Zur Startseite
+            </button>
+          </div>
+        </div>
+      ) : room.status === 'lobby' ? (
+        /* WARTE-LOBBY VOR SPIELSTART */
+        <div className="host-lobby-box">
+          <h2>Lobby bereit – Code: <span style={{ color: '#38bdf8' }}>{room.code}</span></h2>
           <p style={{ color: '#94a3b8' }}>
-            Gebt auf dem Handy den Raumcode <strong>{room.code}</strong> ein.
+            Du kannst oben im <strong>Board-Builder</strong> deine 6 Kategorien anpassen, während die anderen joinen.
           </p>
           <div className="host-lobby-players">
             {players.map((p) => (
               <div key={p.id} className="lobby-player-chip">
+                {p.avatar_url && <img src={p.avatar_url} alt="" className="chip-avatar" />}
                 <span>{p.name}</span>
                 <button onClick={() => removePlayer(p.id)} className="btn-delete-small">✕</button>
               </div>
             ))}
           </div>
-          <button className="btn-correct" onClick={startGame} disabled={players.length === 0}>
-            Spiel starten ({players.length} Spieler)
-          </button>
+          <div className="host-controls">
+            <button className="btn-secondary" onClick={() => setActiveTab('builder')}>
+              Kategorien & Board anpassen
+            </button>
+            <button className="btn-correct" onClick={startGame} disabled={players.length === 0}>
+              Spiel starten ({players.length} Spieler)
+            </button>
+          </div>
         </div>
       ) : (
+        /* AKTIVES 6x5 JEOPARDY BOARD */
         <div className="board-wrapper">
-          {boardCategories.length === 0 ? (
-            <div className="host-lobby-box">
-              <p>Noch keine Kategorien für Board {room.board_number} angelegt.</p>
-              <button className="btn-primary" onClick={() => setActiveTab('editor')}>
-                Jetzt Kategorien & Zitate eintragen
-              </button>
-            </div>
-          ) : (
-            <div className="jeopardy-grid">
-              {boardCategories.map((cat) => (
-                <div key={cat.id} className="board-column">
-                  <div className="category-header">{cat.title}</div>
-                  {pointRows.map((pts) => {
-                    const q = questions.find((item) => item.category_id === cat.id && item.points === pts);
-                    const isDisabled = !q || q.is_played;
-                    return (
-                      <button
-                        key={pts}
-                        className={`point-tile ${q?.is_played ? 'played' : ''}`}
-                        disabled={isDisabled}
-                        onClick={() => openQuestion(q)}
-                      >
-                        {q && !q.is_played ? pts : ''}
-                      </button>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-          )}
+          <div className="jeopardy-grid">
+            {boardCategories.map((cat) => (
+              <div key={cat.id} className="board-column">
+                <div className="category-header">{cat.title}</div>
+                {pointRows.map((pts) => {
+                  const q = questions.find((item) => item.category_id === cat.id && item.points === pts);
+                  const isPlayed = q && playedIds.includes(q.id);
+                  const isDisabled = !q || isPlayed;
+                  return (
+                    <button
+                      key={pts}
+                      className={`point-tile ${isPlayed ? 'played' : ''}`}
+                      disabled={isDisabled}
+                      onClick={() => openQuestion(q)}
+                    >
+                      {q && !isPlayed ? pts : ''}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -446,9 +676,12 @@ export default function HostPage() {
             className={`player-score-card ${p.id === room.active_player_id ? 'active-turn' : ''}`}
             onClick={() => selectActivePlayer(p.id)}
           >
-            <div className="player-score-name">
-              {p.id === room.active_player_id ? '🎯 ' : ''}
-              {p.name}
+            <div className="player-score-top">
+              {p.avatar_url && <img src={p.avatar_url} alt="" className="chip-avatar" />}
+              <div className="player-score-name">
+                {p.id === room.active_player_id ? '🎯 ' : ''}
+                {p.name}
+              </div>
             </div>
             <div className={`player-score-value ${p.score < 0 ? 'negative' : ''}`}>
               {p.score}

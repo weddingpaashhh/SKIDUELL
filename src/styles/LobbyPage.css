@@ -1,53 +1,78 @@
 .lobby-container {
   min-height: 100dvh;
+  max-width: 540px;
+  margin: 0 auto;
+  padding: 20px 16px 40px;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  gap: 18px;
+}
+
+.lobby-account-bar {
+  display: flex;
+  justify-content: space-between;
   align-items: center;
-  padding: 20px;
-  gap: 24px;
+  background-color: #1e293b;
+  border: 1px solid #334155;
+  padding: 10px 14px;
+  border-radius: 14px;
+}
+
+.account-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.account-avatar-mini {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #38bdf8;
+  background-color: #0f172a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  color: #38bdf8;
 }
 
 .lobby-header {
   text-align: center;
+  margin: 4px 0;
 }
 
 .lobby-title {
-  font-size: clamp(2.2rem, 6vw, 3.2rem);
+  font-size: 2.6rem;
   font-weight: 900;
-  letter-spacing: 2px;
+  letter-spacing: 3px;
   color: #38bdf8;
 }
 
 .lobby-subtitle {
   color: #94a3b8;
-  margin-top: 4px;
-  font-size: 1rem;
+  font-size: 0.95rem;
 }
 
 .lobby-card {
-  width: 100%;
-  max-width: 420px;
   background-color: #1e293b;
   border: 1px solid #334155;
   border-radius: 16px;
-  padding: 24px;
+  padding: 20px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-}
-
-.lobby-card h2 {
-  font-size: 1.2rem;
-  color: #f8fafc;
+  gap: 12px;
 }
 
 .lobby-code-input {
   text-transform: uppercase;
-  letter-spacing: 3px;
-  font-weight: 700;
   text-align: center;
-  font-size: 1.2rem;
+  font-size: 1.5rem;
+  font-weight: 900;
+  letter-spacing: 6px;
 }
 
 .btn-join {
@@ -64,15 +89,20 @@
   font-size: 1.05rem;
 }
 
-.lobby-admin-link {
-  text-align: center;
-  color: #94a3b8;
-  text-decoration: none;
-  font-size: 0.9rem;
-  margin-top: 4px;
+.auth-tabs {
+  display: flex;
+  gap: 8px;
 }
 
-.lobby-admin-link:hover {
-  color: #38bdf8;
-  text-decoration: underline;
+.auth-tab {
+  flex: 1;
+  padding: 8px;
+  background-color: #0f172a;
+  color: #94a3b8;
+  border-radius: 8px;
+}
+
+.auth-tab.active {
+  background-color: #38bdf8;
+  color: #082f49;
 }
