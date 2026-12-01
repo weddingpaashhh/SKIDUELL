@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { supabase } from '../lib/supabaseClient';
+import { useNavigate } from 'react-router-dom';
+import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
 import '../styles/LobbyPage.css';
 
 export default function LobbyPage() {
@@ -10,6 +10,10 @@ export default function LobbyPage() {
   const navigate = useNavigate();
 
   async function handleCreateRoom() {
+    if (!isSupabaseConfigured) {
+      alert('Supabase Environment Variables fehlen in Vercel!');
+      return;
+    }
     setLoading(true);
     const code = Math.random().toString(36).substring(2, 6).toUpperCase();
     const { data, error } = await supabase
@@ -28,6 +32,10 @@ export default function LobbyPage() {
 
   async function handleJoinRoom(e) {
     e.preventDefault();
+    if (!isSupabaseConfigured) {
+      alert('Supabase Environment Variables fehlen in Vercel!');
+      return;
+    }
     const cleanCode = joinCode.trim().toUpperCase();
     const cleanName = playerName.trim();
     if (!cleanCode || !cleanName) return;
@@ -68,6 +76,12 @@ export default function LobbyPage() {
         <p className="lobby-subtitle">Quiz-Board & 10s Steal-Buzzer</p>
       </div>
 
+      {!isSupabaseConfigured && (
+        <div className="lobby-card" style={{ borderColor: '#ef4444', color: '#fca5a5' }}>
+          Achtung: Supabase-Keys sind in Vercel noch nicht aktiv. Bitte in Vercel unter Settings → Environment Variables prüfen und neu deployen.
+        </div>
+      )}
+
       <form className="lobby-card" onSubmit={handleJoinRoom}>
         <h2>Spiel beitreten</h2>
         <input
@@ -95,9 +109,6 @@ export default function LobbyPage() {
         <button onClick={handleCreateRoom} className="btn-host" disabled={loading}>
           Neuen Raum erstellen
         </button>
-        <Link to="/admin" className="lobby-admin-link">
-          Kategorien & Zitate bearbeiten
-        </Link>
       </div>
     </div>
   );

@@ -27,7 +27,7 @@
 .host-controls {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
 }
 
 .btn-secondary {
@@ -73,6 +73,9 @@
   border-radius: 999px;
   font-weight: 700;
   font-size: 1.1rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
 }
 
 /* Jeopardy 6x5 Board */
@@ -85,7 +88,7 @@
   display: grid;
   grid-template-columns: repeat(6, minmax(135px, 1fr));
   gap: 10px;
-  min-height: 440px;
+  min-height: 430px;
 }
 
 .board-column {
@@ -134,7 +137,7 @@
 /* Scoreboard unten */
 .scoreboard-bar {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 12px;
 }
 
@@ -142,9 +145,10 @@
   background-color: #1e293b;
   border: 2px solid #334155;
   border-radius: 12px;
-  padding: 12px;
+  padding: 10px 12px;
   text-align: center;
   cursor: pointer;
+  position: relative;
 }
 
 .player-score-card.active-turn {
@@ -166,6 +170,79 @@
 
 .player-score-value.negative {
   color: #ef4444;
+}
+
+.score-mini-controls {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.score-mini-btn {
+  background-color: #334155;
+  color: #f8fafc;
+  padding: 2px 8px;
+  font-size: 0.75rem;
+  border-radius: 6px;
+}
+
+/* Integrierter Editor-Tab im Host */
+.host-editor-container {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.editor-forms-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+}
+
+.editor-card {
+  background-color: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 14px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.editor-select-row {
+  display: flex;
+  gap: 10px;
+}
+
+.editor-categories-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.editor-question-item {
+  background-color: #0f172a;
+  padding: 10px 12px;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.editor-question-top {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 800;
+  color: #facc15;
+  font-size: 0.9rem;
+}
+
+.btn-delete-small {
+  background: transparent;
+  color: #ef4444;
+  padding: 0;
+  font-size: 0.85rem;
 }
 
 /* Fragen Modal */
