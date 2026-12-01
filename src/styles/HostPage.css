@@ -1,0 +1,259 @@
+.host-layout {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  gap: 16px;
+}
+
+.host-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  background-color: #1e293b;
+  padding: 12px 20px;
+  border-radius: 12px;
+  gap: 12px;
+}
+
+.host-code-badge {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #38bdf8;
+  letter-spacing: 2px;
+}
+
+.host-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.btn-secondary {
+  background-color: #334155;
+  color: #f8fafc;
+  padding: 8px 14px;
+  font-size: 0.9rem;
+}
+
+.btn-primary {
+  background-color: #38bdf8;
+  color: #082f49;
+  padding: 8px 16px;
+  font-size: 0.9rem;
+}
+
+/* Lobby Wartebereich */
+.host-lobby-box {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background-color: #1e293b;
+  border-radius: 16px;
+  padding: 32px;
+  gap: 20px;
+  text-align: center;
+}
+
+.host-lobby-players {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  max-width: 700px;
+}
+
+.lobby-player-chip {
+  background-color: #0f172a;
+  border: 1px solid #38bdf8;
+  padding: 10px 18px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+/* Jeopardy 6x5 Board */
+.board-wrapper {
+  flex: 1;
+  overflow-x: auto;
+}
+
+.jeopardy-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(135px, 1fr));
+  gap: 10px;
+  min-height: 440px;
+}
+
+.board-column {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.category-header {
+  background-color: #1e3a8a;
+  border: 2px solid #3b82f6;
+  border-radius: 10px;
+  padding: 12px 8px;
+  text-align: center;
+  font-weight: 800;
+  font-size: 0.95rem;
+  min-height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-transform: uppercase;
+}
+
+.point-tile {
+  flex: 1;
+  min-height: 68px;
+  background-color: #1d4ed8;
+  color: #facc15;
+  font-size: 1.6rem;
+  font-weight: 900;
+  border-radius: 10px;
+  border: 2px solid #2563eb;
+}
+
+.point-tile:hover:not(:disabled) {
+  background-color: #2563eb;
+  transform: translateY(-2px);
+}
+
+.point-tile.played {
+  background-color: #0f172a;
+  border-color: #1e293b;
+  color: transparent;
+}
+
+/* Scoreboard unten */
+.scoreboard-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+}
+
+.player-score-card {
+  background-color: #1e293b;
+  border: 2px solid #334155;
+  border-radius: 12px;
+  padding: 12px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.player-score-card.active-turn {
+  border-color: #38bdf8;
+  background-color: #0c4a6e;
+}
+
+.player-score-name {
+  font-weight: 700;
+  font-size: 1rem;
+  margin-bottom: 4px;
+}
+
+.player-score-value {
+  font-size: 1.4rem;
+  font-weight: 900;
+  color: #22c55e;
+}
+
+.player-score-value.negative {
+  color: #ef4444;
+}
+
+/* Fragen Modal */
+.question-overlay {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(2, 6, 23, 0.94);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 50;
+}
+
+.question-modal {
+  width: 100%;
+  max-width: 820px;
+  background-color: #1e293b;
+  border: 2px solid #38bdf8;
+  border-radius: 20px;
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  text-align: center;
+}
+
+.modal-meta {
+  display: flex;
+  justify-content: space-between;
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+.modal-question-text {
+  font-size: clamp(1.4rem, 3.5vw, 2.3rem);
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.modal-answer-box {
+  background-color: #0f172a;
+  border: 1px dashed #475569;
+  padding: 12px 16px;
+  border-radius: 10px;
+  color: #facc15;
+  font-weight: 700;
+}
+
+.modal-status-banner {
+  padding: 14px;
+  border-radius: 12px;
+  font-size: 1.2rem;
+  font-weight: 800;
+}
+
+.status-primary {
+  background-color: #0369a1;
+  color: #e0f2fe;
+}
+
+.status-steal {
+  background-color: #b45309;
+  color: #fef3c7;
+}
+
+.status-buzzed {
+  background-color: #15803d;
+  color: #dcfce7;
+}
+
+.modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px;
+}
+
+.btn-correct {
+  background-color: #22c55e;
+  color: #052e16;
+  padding: 14px 28px;
+  font-size: 1.1rem;
+}
+
+.btn-wrong {
+  background-color: #ef4444;
+  color: #fff;
+  padding: 14px 28px;
+  font-size: 1.1rem;
+}
