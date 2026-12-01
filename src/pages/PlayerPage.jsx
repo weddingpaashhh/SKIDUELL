@@ -32,6 +32,16 @@ export default function PlayerPage() {
       return;
     }
     loadInitialData();
+
+    const syncInterval = setInterval(async () => {
+      const { data: roomData } = await supabase.from('rooms').select('*').eq('code', code).single();
+      if (roomData) {
+        setRoom(roomData);
+        refreshPlayers(roomData.id);
+      }
+    }, 1000);
+
+    return () => clearInterval(syncInterval);
   }, [code, playerId]);
 
   useEffect(() => {
@@ -52,7 +62,6 @@ export default function PlayerPage() {
     };
   }, [room?.id]);
 
-  // Synchroner Timer-Balken für 30s Erstantwort & 10s Steal
   useEffect(() => {
     if (room?.status === 'primary_answer' && room?.answer_ends_at) {
       const interval = setInterval(() => {
@@ -95,15 +104,36 @@ export default function PlayerPage() {
   }
 
   async function refreshPlayers(roomId) {
-    const { data } = await supabase.from('players').select('*').eq('room_id', roomId);
+    const { data } = await supabase
+      .from('players')
+      .select('*')
+      .eq('room_id', roomId)
+      .order('created_at', { ascending: true });
     const list = data || [];
     setAllPlayers(list);
+
+    // Falls der Host den Spieler gekickt hat -> zurück zur Lobby
+    if (list.length > 0 && !list.some((p) => p.id === playerId)) {
+      localStorage.removeItem(`skiduell_player_${code}`);
+      alert('Du wurdest vom Host aus der Lobby entfernt.');
+      navigate('/');
+      return;
+    }
+
     const currentMe = list.find((p) => p.id === playerId);
     if (currentMe) setMe(currentMe);
   }
 
   async function handleStealBuzz() {
-    if (!room || room.status !== 'steal_open' || room.active_player_id === playerId || buzzing) return;
+    if (!room || !me || buzzing) return;
+    const myTeam = me.team_number || 1;
+    const isMyTurn = room.is_team_mode
+      ? room.active_team === myTeam
+      : room.active_player_id === playerId;
+    const alreadyTried = (room.steal_attempted_ids || []).includes(playerId);
+
+    if (room.status !== 'steal_open' || isMyTurn || alreadyTried) return;
+
     setBuzzing(true);
     playSound('buzz', soundEnabled);
 
@@ -111,28 +141,51 @@ export default function PlayerPage() {
       navigator.vibrate([120, 50, 120]);
     }
 
-    await supabase
+    const { data } = await supabase
       .from('rooms')
       .update({
         status: 'steal_buzzed',
         buzzed_player_id: playerId,
+        buzzed_team: myTeam,
       })
       .eq('id', room.id)
-      .eq('status', 'steal_open');
+      .eq('status', 'steal_open')
+      .select()
+      .single();
 
+    if (data) setRoom(data);
     setBuzzing(false);
   }
 
   if (!room || !me) return <div className="player-container">Verbinde mit Raum {code}...</div>;
 
-  const isMyPrimaryTurn = room.active_player_id === playerId;
+  const myTeam = me.team_number || 1;
+  const isMyPrimaryTurn = room.is_team_mode
+    ? room.active_team === myTeam
+    : room.active_player_id === playerId;
+
   const activeTurnPlayer = allPlayers.find((p) => p.id === room.active_player_id);
-  const canSteal = room.status === 'steal_open' && !isMyPrimaryTurn;
-  const iBuzzedFirst = room.status === 'steal_buzzed' && room.buzzed_player_id === playerId;
+  const alreadyTriedSteal = (room.steal_attempted_ids || []).includes(playerId);
+  const canSteal = room.status === 'steal_open' && !isMyPrimaryTurn && !alreadyTriedSteal;
+  const iBuzzedFirst = room.status === 'steal_buzzed' && (
+    room.is_team_mode ? room.buzzed_team === myTeam : room.buzzed_player_id === playerId
+  );
+  const buzzedPlayerObj = allPlayers.find((p) => p.id === room.buzzed_player_id);
+
+  // Team-Gruppierung für Scoreboard
+  const teamNums = [...new Set(allPlayers.map((p) => p.team_number || 1))].sort((a, b) => a - b);
+  const activeTeams = teamNums.map((num) => {
+    const members = allPlayers.filter((p) => (p.team_number || 1) === num);
+    return { teamNumber: num, members, score: members[0]?.score ?? 0 };
+  });
+
+  const activeTeamObj = activeTeams.find((t) => t.teamNumber === room.active_team);
+  const currentTurnLabel = room.is_team_mode
+    ? `Team ${room.active_team} (${activeTeamObj?.members.map((m) => m.name).join(' & ') || ''})`
+    : activeTurnPlayer?.name || 'Spieler';
 
   const sortedRank = [...allPlayers].sort((a, b) => b.score - a.score).findIndex((p) => p.id === playerId) + 1;
 
-  // Board-Daten für die schreibgeschützte Spieler-Ansicht
   const rawIds = room.board_number === 1 ? room.board1_category_ids : room.board2_category_ids;
   const boardCategories = rawIds && rawIds.length > 0
     ? rawIds.map((id) => categories.find((c) => c.id === id)).filter(Boolean)
@@ -140,7 +193,6 @@ export default function PlayerPage() {
   const pointRows = room.board_number === 1 ? [100, 200, 300, 400, 500] : [200, 400, 600, 800, 1000];
   const playedIds = room.played_question_ids || [];
 
-  // Aktive Frage & Kategorie ermitteln
   const activeQuestion = room.active_question_id
     ? questions.find((q) => q.id === room.active_question_id)
     : null;
@@ -152,7 +204,6 @@ export default function PlayerPage() {
     activeQuestion && ['primary_answer', 'steal_open', 'steal_buzzed', 'reveal'].includes(room.status)
   );
 
-  // Farbe der Timer-Leiste
   const barColor = timerProgress > 50 ? '#22c55e' : timerProgress > 25 ? '#f59e0b' : '#ef4444';
 
   let buttonClass = 'buzzer-button buzzer-locked';
@@ -162,16 +213,19 @@ export default function PlayerPage() {
   if (room.status === 'primary_answer') {
     if (isMyPrimaryTurn) {
       buttonClass = 'buzzer-button buzzer-active-turn';
-      mainLabel = 'Du bist dran!';
+      mainLabel = room.is_team_mode ? 'Euer Team!' : 'Du bist dran!';
       subLabel = `Noch ${secondsLeft}s zum Antworten`;
     } else {
       mainLabel = 'Gesperrt';
-      subLabel = `${activeTurnPlayer?.name || 'Spieler'} antwortet...`;
+      subLabel = `${currentTurnLabel} antwortet...`;
     }
   } else if (room.status === 'steal_open') {
     if (isMyPrimaryTurn) {
       mainLabel = 'Gesperrt';
       subLabel = 'Steal läuft für die anderen';
+    } else if (alreadyTriedSteal) {
+      mainLabel = 'Gesperrt';
+      subLabel = room.is_team_mode ? 'Euer Team hat schon versucht' : 'Du hast es schon versucht';
     } else {
       buttonClass = 'buzzer-button buzzer-steal-ready';
       mainLabel = 'STEAL!';
@@ -180,11 +234,11 @@ export default function PlayerPage() {
   } else if (room.status === 'steal_buzzed') {
     if (iBuzzedFirst) {
       buttonClass = 'buzzer-button buzzer-won';
-      mainLabel = 'DU HAST STEAL!';
-      subLabel = 'Sag jetzt deine Lösung!';
+      mainLabel = room.is_team_mode ? 'EUER TEAM HAT STEAL!' : 'DU HAST STEAL!';
+      subLabel = 'Sagt jetzt eure Lösung!';
     } else {
-      mainLabel = 'Zu langsam!';
-      subLabel = 'Jemand anderes hat gebuzzert';
+      mainLabel = 'Gesperrt';
+      subLabel = `${buzzedPlayerObj?.name || 'Jemand'} hat gebuzzert`;
     }
   }
 
@@ -192,9 +246,20 @@ export default function PlayerPage() {
     <div className="player-container">
       <header className="player-header">
         <div className="player-identity">
-          {me.avatar_url && <img src={me.avatar_url} alt="" className="player-avatar-img" />}
+          {me.avatar_url ? (
+            <img src={me.avatar_url} alt="" className="player-avatar-img" />
+          ) : (
+            <div
+              className="player-avatar-img"
+              style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900, color: '#38bdf8' }}
+            >
+              {me.name.charAt(0).toUpperCase()}
+            </div>
+          )}
           <div>
-            <div className="player-name">{me.name}</div>
+            <div className="player-name">
+              {me.name} {room.is_team_mode ? `· Team ${myTeam}` : ''}
+            </div>
             <div className="player-room-tag">Raum {room.code} · Platz #{sortedRank}</div>
           </div>
         </div>
@@ -203,10 +268,15 @@ export default function PlayerPage() {
         </div>
       </header>
 
-      {/* ANSICHT 1: FRAGE WIRD ANGEZEIGT -> BOARD VERSCHWINDET, FRAGE + TIMER-LEISTE + BUZZER ERSCHEINEN */}
+      {/* ANSICHT 1: FRAGE WIRD ANGEZEIGT */}
       {isQuestionVisible ? (
         <main className="player-question-stage">
           <div className="player-question-card">
+            {/* IMMER sichtbar über der Frage: Wer gerade dran ist */}
+            <div className="player-q-turn-banner">
+              🎯 Dran ist: {currentTurnLabel}
+            </div>
+
             <div className="player-q-meta">
               <span>{activeCategory?.title || 'Kategorie'} · {activeQuestion.points} Pkt.</span>
               {(room.status === 'primary_answer' || room.status === 'steal_open') && (
@@ -214,7 +284,6 @@ export default function PlayerPage() {
               )}
             </div>
 
-            {/* Farbige Timer-Leiste */}
             {(room.status === 'primary_answer' || room.status === 'steal_open') && (
               <div className="timer-bar-track">
                 <div
@@ -235,7 +304,6 @@ export default function PlayerPage() {
           </div>
         </main>
       ) : room.status === 'finished' ? (
-        /* ANSICHT 2: ENDE / SIEGEREHRUNG */
         <main className="buzzer-area" style={{ flex: 1 }}>
           <div className="buzzer-button buzzer-won">
             <span>Platz #{sortedRank}</span>
@@ -243,20 +311,21 @@ export default function PlayerPage() {
           </div>
         </main>
       ) : room.status === 'lobby' ? (
-        /* ANSICHT 3: WARTE-LOBBY */
         <main className="buzzer-area" style={{ flex: 1 }}>
           <div className="buzzer-button buzzer-locked">
             <span>Bereit!</span>
-            <span className="buzzer-subtext">Host startet gleich...</span>
+            <span className="buzzer-subtext">
+              {room.is_team_mode ? `Du bist in Team ${myTeam}` : 'Host startet gleich...'}
+            </span>
           </div>
         </main>
       ) : (
-        /* ANSICHT 4: BOARD IST AKTIV -> SPIELER SEHEN DAS BOARD (NICHT ANKLICKBAR) */
+        /* ANSICHT 4: SCHREIBGESCHÜTZTES BOARD */
         <main className="player-board-section">
           <div className="player-turn-banner">
             {isMyPrimaryTurn
-              ? '🎯 Du bist dran! Sag dem Host deine Kategorie & Punktzahl.'
-              : `👀 Dran ist: ${activeTurnPlayer?.name || 'Spieler'} (Board ${room.board_number})`}
+              ? `🎯 ${room.is_team_mode ? `Euer Team (${myTeam}) ist dran!` : 'Du bist dran!'} Sagt Kategorie & Punktzahl.`
+              : `👀 Dran ist: ${currentTurnLabel} (Board ${room.board_number})`}
           </div>
 
           <div className="player-board-scroll">
@@ -279,6 +348,54 @@ export default function PlayerPage() {
           </div>
         </main>
       )}
+
+      {/* Alle Mitspieler / Teams unten mit Profilbild, Punkten & Kasten-Highlight */}
+      <section className="player-scoreboard-strip">
+        {room.is_team_mode
+          ? activeTeams.map((team) => {
+              const isTurn = team.teamNumber === room.active_team;
+              return (
+                <div
+                  key={team.teamNumber}
+                  className={`player-mini-card ${isTurn ? 'active-turn' : ''}`}
+                >
+                  <div className="player-mini-name">
+                    {isTurn ? '🎯 ' : ''}Team {team.teamNumber}
+                  </div>
+                  <div style={{ fontSize: '0.72rem', color: '#cbd5e1' }}>
+                    {team.members.map((m) => m.name).join(' & ')}
+                  </div>
+                  <div className={`player-mini-score ${team.score < 0 ? 'negative' : ''}`}>
+                    {team.score}
+                  </div>
+                </div>
+              );
+            })
+          : allPlayers.map((p) => {
+              const isTurn = p.id === room.active_player_id;
+              return (
+                <div
+                  key={p.id}
+                  className={`player-mini-card ${isTurn ? 'active-turn' : ''}`}
+                >
+                  <div className="player-mini-top">
+                    {p.avatar_url ? (
+                      <img src={p.avatar_url} alt="" className="player-mini-avatar" />
+                    ) : (
+                      <div className="player-mini-avatar">{p.name.charAt(0).toUpperCase()}</div>
+                    )}
+                    <span className="player-mini-name">
+                      {isTurn ? '🎯 ' : ''}
+                      {p.name}
+                    </span>
+                  </div>
+                  <div className={`player-mini-score ${p.score < 0 ? 'negative' : ''}`}>
+                    {p.score}
+                  </div>
+                </div>
+              );
+            })}
+      </section>
 
       <footer className="player-footer-hint">
         {room.status === 'finished' ? (

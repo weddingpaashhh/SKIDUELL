@@ -5,8 +5,8 @@ import { useAuth } from '../context/AuthContext';
 import { playSound } from '../utils/sound';
 import '../styles/HostPage.css';
 
-const PRIMARY_DURATION_MS = 30000; // 30 Sekunden Antwortzeit
-const STEAL_DURATION_MS = 10000;   // 10 Sekunden Steal-Zeit
+const PRIMARY_DURATION_MS = 30000;
+const STEAL_DURATION_MS = 10000;
 
 export default function HostPage() {
   const { code } = useParams();
@@ -24,10 +24,11 @@ export default function HostPage() {
 
   // Spiel-States
   const [activeQuestion, setActiveQuestion] = useState(null);
-  const [timerProgress, setTimerProgress] = useState(100); // 100% -> 0%
+  const [timerProgress, setTimerProgress] = useState(100);
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [statsSaved, setStatsSaved] = useState(false);
   const timeoutTriggeredRef = useRef(false);
+  const lastStatusRef = useRef(null);
 
   // Builder & Editor States
   const [builderBoard, setBuilderBoard] = useState(1);
@@ -40,9 +41,22 @@ export default function HostPage() {
 
   useEffect(() => {
     fetchAll();
-  }, [code]);
 
-  // Synchronisiere activeQuestion, falls Host neu lädt
+    const syncInterval = setInterval(async () => {
+      const { data: roomData } = await supabase.from('rooms').select('*').eq('code', code).single();
+      if (roomData) {
+        if (roomData.status === 'steal_buzzed' && lastStatusRef.current !== 'steal_buzzed') {
+          playSound('buzz', soundEnabled);
+        }
+        lastStatusRef.current = roomData.status;
+        setRoom(roomData);
+        fetchPlayers(roomData.id);
+      }
+    }, 1000);
+
+    return () => clearInterval(syncInterval);
+  }, [code, soundEnabled]);
+
   useEffect(() => {
     if (room?.active_question_id && questions.length > 0) {
       const found = questions.find((q) => q.id === room.active_question_id);
@@ -58,9 +72,10 @@ export default function HostPage() {
     const channel = supabase
       .channel(`host_room_${room.id}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'rooms', filter: `id=eq.${room.id}` }, (payload) => {
-        if (payload.new.status === 'steal_buzzed' && room.status !== 'steal_buzzed') {
+        if (payload.new.status === 'steal_buzzed' && lastStatusRef.current !== 'steal_buzzed') {
           playSound('buzz', soundEnabled);
         }
+        lastStatusRef.current = payload.new.status;
         setRoom(payload.new);
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'players', filter: `room_id=eq.${room.id}` }, () => {
@@ -77,9 +92,9 @@ export default function HostPage() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [room?.id, room?.status, soundEnabled]);
+  }, [room?.id, soundEnabled]);
 
-  // Gemeinsamer Timer für 30s Erstantwort & 10s Steal
+  // Timer für 30s Erstantwort & 10s Steal
   useEffect(() => {
     timeoutTriggeredRef.current = false;
 
@@ -94,7 +109,7 @@ export default function HostPage() {
         if (remaining <= 0 && !timeoutTriggeredRef.current) {
           timeoutTriggeredRef.current = true;
           clearInterval(interval);
-          handlePrimaryWrong(); // 30s abgelaufen -> automatisch falsch & Steal öffnen
+          handlePrimaryWrong();
         }
       }, 100);
       return () => clearInterval(interval);
@@ -128,14 +143,20 @@ export default function HostPage() {
   async function fetchAll() {
     const { data: roomData } = await supabase.from('rooms').select('*').eq('code', code).single();
     if (!roomData) return;
+    lastStatusRef.current = roomData.status;
     setRoom(roomData);
     await fetchPlayers(roomData.id);
     await fetchQuestionsAndCategories();
   }
 
   async function fetchPlayers(roomId) {
-    const { data } = await supabase.from('players').select('*').eq('room_id', roomId).order('created_at', { ascending: true });
-    setPlayers(data || []);
+    const { data } = await supabase
+      .from('players')
+      .select('*')
+      .eq('room_id', roomId)
+      .order('created_at', { ascending: true });
+    if (data) setPlayers(data);
+    return data || [];
   }
 
   async function fetchQuestionsAndCategories() {
@@ -150,6 +171,37 @@ export default function HostPage() {
     if (boardCats.length && !boardCats.some((c) => c.id === selectedCatId)) {
       setSelectedCatId(boardCats[0].id);
     }
+  }
+
+  // --- TEAM & LOBBY HELPER ---
+  async function toggleTeamMode(enabled) {
+    const { data } = await supabase
+      .from('rooms')
+      .update({ is_team_mode: enabled })
+      .eq('id', room.id)
+      .select()
+      .single();
+    if (data) setRoom(data);
+  }
+
+  async function assignPlayerTeam(playerId, teamNum) {
+    setPlayers((prev) => prev.map((p) => (p.id === playerId ? { ...p, team_number: teamNum } : p)));
+    await supabase.from('players').update({ team_number: teamNum }).eq('id', playerId);
+  }
+
+  async function kickPlayer(playerId) {
+    setPlayers((prev) => prev.filter((p) => p.id !== playerId));
+    await supabase.from('players').delete().eq('id', playerId);
+  }
+
+  function getActiveTeamsList(playerList) {
+    const teamNums = [...new Set(playerList.map((p) => p.team_number || 1))].sort((a, b) => a - b);
+    return teamNums.map((num) => {
+      const members = playerList.filter((p) => (p.team_number || 1) === num);
+      // Team-Score ist der Score des ersten Teammitglieds (alle Mitglieder halten denselben Team-Score)
+      const score = members[0]?.score ?? 0;
+      return { teamNumber: num, members, score };
+    });
   }
 
   // --- BOARD-BUILDER & MIXER ---
@@ -200,16 +252,32 @@ export default function HostPage() {
 
   // --- SPIEL-LOGIK ---
   async function startGame() {
-    if (!players.length) {
+    const currentPlayers = await fetchPlayers(room.id);
+    if (!currentPlayers.length) {
       alert('Es muss mindestens 1 Spieler in der Lobby sein!');
       return;
     }
-    const firstPlayerId = players[0].id;
-    setActiveTab('game');
 
+    // Im Team-Modus alle Start-Scores pro Team auf 0 synchronisieren
+    if (room.is_team_mode) {
+      await supabase.from('players').update({ score: 0 }).eq('room_id', room.id);
+    }
+
+    const firstPlayerId = currentPlayers[0].id;
+    const teams = getActiveTeamsList(currentPlayers);
+    const firstTeamNum = teams[0]?.teamNumber || 1;
+
+    setActiveTab('game');
     const { data, error } = await supabase
       .from('rooms')
-      .update({ status: 'board', active_player_id: firstPlayerId })
+      .update({
+        status: 'board',
+        active_player_id: firstPlayerId,
+        active_team: firstTeamNum,
+        buzzed_player_id: null,
+        buzzed_team: null,
+        steal_attempted_ids: [],
+      })
       .eq('id', room.id)
       .select()
       .single();
@@ -218,7 +286,10 @@ export default function HostPage() {
       alert('Fehler beim Spielstart: ' + error.message);
       return;
     }
-    if (data) setRoom(data);
+    if (data) {
+      lastStatusRef.current = data.status;
+      setRoom(data);
+    }
   }
 
   async function switchBoard(newBoard) {
@@ -233,55 +304,76 @@ export default function HostPage() {
       alert('Fehler beim Board-Wechsel: ' + error.message);
       return;
     }
-    if (data) setRoom(data);
+    if (data) {
+      lastStatusRef.current = data.status;
+      setRoom(data);
+    }
   }
 
-  async function selectActivePlayer(playerId) {
+  async function selectActiveTurn(playerId, teamNum) {
     const { data } = await supabase
       .from('rooms')
-      .update({ active_player_id: playerId })
+      .update({
+        active_player_id: playerId || room.active_player_id,
+        active_team: teamNum || room.active_team,
+      })
       .eq('id', room.id)
       .select()
       .single();
     if (data) setRoom(data);
   }
 
-  async function removePlayer(playerId) {
-    setPlayers((prev) => prev.filter((p) => p.id !== playerId));
-    await supabase.from('players').delete().eq('id', playerId);
-  }
+  async function updateTurnPoints(playerId, teamNum, delta) {
+    if (room.is_team_mode) {
+      const teamMembers = players.filter((p) => (p.team_number || 1) === teamNum);
+      if (!teamMembers.length) return;
+      const newScore = (teamMembers[0].score ?? 0) + delta;
 
-  async function updatePlayerScore(playerId, delta) {
-    if (!playerId) return;
-    const target = players.find((p) => p.id === playerId);
-    if (!target) return;
+      setPlayers((prev) =>
+        prev.map((p) => ((p.team_number || 1) === teamNum ? { ...p, score: newScore } : p))
+      );
 
-    const newScore = target.score + delta;
-    setPlayers((prev) =>
-      prev.map((p) => (p.id === playerId ? { ...p, score: newScore } : p))
-    );
+      await supabase
+        .from('players')
+        .update({ score: newScore })
+        .eq('room_id', room.id)
+        .eq('team_number', teamNum);
+    } else {
+      if (!playerId) return;
+      const { data: freshPlayer } = await supabase
+        .from('players')
+        .select('score')
+        .eq('id', playerId)
+        .single();
+      const baseScore = freshPlayer ? freshPlayer.score : (players.find((p) => p.id === playerId)?.score ?? 0);
+      const newScore = baseScore + delta;
 
-    const { error } = await supabase
-      .from('players')
-      .update({ score: newScore })
-      .eq('id', playerId);
+      setPlayers((prev) =>
+        prev.map((p) => (p.id === playerId ? { ...p, score: newScore } : p))
+      );
 
-    if (error) {
-      alert('Fehler beim Punkte-Update: ' + error.message);
+      await supabase.from('players').update({ score: newScore }).eq('id', playerId);
     }
   }
 
   async function openQuestion(question) {
     setActiveQuestion(question);
     const answerEndsAt = new Date(Date.now() + PRIMARY_DURATION_MS).toISOString();
+    const currentTurnPlayerId = room.active_player_id || players[0]?.id || null;
+    const currentTurnTeam = room.active_team || 1;
+
     const { data, error } = await supabase
       .from('rooms')
       .update({
         status: 'primary_answer',
+        active_player_id: currentTurnPlayerId,
+        active_team: currentTurnTeam,
         active_question_id: question.id,
         buzzed_player_id: null,
+        buzzed_team: null,
         answer_ends_at: answerEndsAt,
         steal_ends_at: null,
+        steal_attempted_ids: [],
       })
       .eq('id', room.id)
       .select()
@@ -291,30 +383,58 @@ export default function HostPage() {
       alert('Fehler beim Öffnen der Frage: ' + error.message);
       return;
     }
-    if (data) setRoom(data);
+    if (data) {
+      lastStatusRef.current = data.status;
+      setRoom(data);
+    }
   }
 
-  function getNextPlayerId(currentId) {
-    if (!players.length) return null;
-    const idx = players.findIndex((p) => p.id === currentId);
-    if (idx === -1) return players[0].id;
-    return players[(idx + 1) % players.length].id;
+  async function getNextTurnFromDb() {
+    const freshPlayers = await fetchPlayers(room.id);
+    if (!freshPlayers.length) return { nextPlayerId: null, nextTeam: 1 };
+
+    if (room.is_team_mode) {
+      const teams = getActiveTeamsList(freshPlayers);
+      const idx = teams.findIndex((t) => t.teamNumber === room.active_team);
+      const nextTeamObj = idx === -1 ? teams[0] : teams[(idx + 1) % teams.length];
+      return {
+        nextPlayerId: nextTeamObj.members[0]?.id || freshPlayers[0].id,
+        nextTeam: nextTeamObj.teamNumber,
+      };
+    } else {
+      const idx = freshPlayers.findIndex((p) => p.id === room.active_player_id);
+      const nextP = idx === -1 ? freshPlayers[0] : freshPlayers[(idx + 1) % freshPlayers.length];
+      return {
+        nextPlayerId: nextP.id,
+        nextTeam: nextP.team_number || 1,
+      };
+    }
   }
 
   async function handlePrimaryCorrect() {
     if (!activeQuestion) return;
     playSound('correct', soundEnabled);
-    const targetId = room.active_player_id || players[0]?.id;
-    await updatePlayerScore(targetId, activeQuestion.points);
-    await finishQuestion(getNextPlayerId(targetId));
+    await updateTurnPoints(room.active_player_id, room.active_team, activeQuestion.points);
+    const next = await getNextTurnFromDb();
+    await finishQuestion(next.nextPlayerId, next.nextTeam);
   }
 
   async function handlePrimaryWrong() {
     if (!activeQuestion) return;
     playSound('wrong', soundEnabled);
-    const targetId = room.active_player_id || players[0]?.id;
     const penalty = Math.floor(activeQuestion.points / 2);
-    await updatePlayerScore(targetId, -penalty);
+    await updateTurnPoints(room.active_player_id, room.active_team, -penalty);
+
+    const freshPlayers = await fetchPlayers(room.id);
+    const eligibleStealers = room.is_team_mode
+      ? freshPlayers.filter((p) => (p.team_number || 1) !== room.active_team)
+      : freshPlayers.filter((p) => p.id !== room.active_player_id);
+
+    if (eligibleStealers.length === 0) {
+      const next = await getNextTurnFromDb();
+      await finishQuestion(next.nextPlayerId, next.nextTeam);
+      return;
+    }
 
     const stealEndsAt = new Date(Date.now() + STEAL_DURATION_MS).toISOString();
     const { data, error } = await supabase
@@ -324,6 +444,8 @@ export default function HostPage() {
         answer_ends_at: null,
         steal_ends_at: stealEndsAt,
         buzzed_player_id: null,
+        buzzed_team: null,
+        steal_attempted_ids: [],
       })
       .eq('id', room.id)
       .select()
@@ -333,7 +455,10 @@ export default function HostPage() {
       alert('Fehler beim Öffnen des Steals: ' + error.message);
       return;
     }
-    if (data) setRoom(data);
+    if (data) {
+      lastStatusRef.current = data.status;
+      setRoom(data);
+    }
   }
 
   async function handleStealTimeout() {
@@ -345,41 +470,78 @@ export default function HostPage() {
       .eq('id', room.id)
       .select()
       .single();
-    if (data) setRoom(data);
+    if (data) {
+      lastStatusRef.current = data.status;
+      setRoom(data);
+    }
   }
 
   async function handleStealCorrect() {
-    if (!activeQuestion) return;
+    if (!activeQuestion || !room.buzzed_player_id) return;
     playSound('correct', soundEnabled);
-    await updatePlayerScore(room.buzzed_player_id, activeQuestion.points);
-
     const stealer = players.find((p) => p.id === room.buzzed_player_id);
+    const stealerTeam = stealer?.team_number || 1;
+
+    await updateTurnPoints(room.buzzed_player_id, stealerTeam, activeQuestion.points);
+
     if (stealer?.profile_id) {
-      const { data: prof } = await supabase
-        .from('profiles')
-        .select('steals_won')
-        .eq('id', stealer.profile_id)
-        .single();
+      const { data: prof } = await supabase.from('profiles').select('steals_won').eq('id', stealer.profile_id).single();
       if (prof) {
-        await supabase
-          .from('profiles')
-          .update({ steals_won: (prof.steals_won || 0) + 1 })
-          .eq('id', stealer.profile_id);
+        await supabase.from('profiles').update({ steals_won: (prof.steals_won || 0) + 1 }).eq('id', stealer.profile_id);
       }
     }
 
-    await finishQuestion(getNextPlayerId(room.active_player_id));
+    const next = await getNextTurnFromDb();
+    await finishQuestion(next.nextPlayerId, next.nextTeam);
   }
 
   async function handleStealWrong() {
-    if (!activeQuestion) return;
+    if (!activeQuestion || !room.buzzed_player_id) return;
     playSound('wrong', soundEnabled);
+    const failedStealer = players.find((p) => p.id === room.buzzed_player_id);
+    const failedTeam = failedStealer?.team_number || 1;
     const penalty = Math.floor(activeQuestion.points / 2);
-    await updatePlayerScore(room.buzzed_player_id, -penalty);
-    await finishQuestion(getNextPlayerId(room.active_player_id));
+
+    await updateTurnPoints(room.buzzed_player_id, failedTeam, -penalty);
+
+    // Im Team-Modus alle Mitglieder des gescheiterten Teams sperren, sonst nur den Spieler
+    const freshPlayers = await fetchPlayers(room.id);
+    const newlyBlockedIds = room.is_team_mode
+      ? freshPlayers.filter((p) => (p.team_number || 1) === failedTeam).map((p) => p.id)
+      : [room.buzzed_player_id];
+
+    const updatedAttempts = [...new Set([...(room.steal_attempted_ids || []), ...newlyBlockedIds])];
+
+    const remainingStealers = room.is_team_mode
+      ? freshPlayers.filter((p) => (p.team_number || 1) !== room.active_team && !updatedAttempts.includes(p.id))
+      : freshPlayers.filter((p) => p.id !== room.active_player_id && !updatedAttempts.includes(p.id));
+
+    if (remainingStealers.length > 0) {
+      const stealEndsAt = new Date(Date.now() + STEAL_DURATION_MS).toISOString();
+      const { data } = await supabase
+        .from('rooms')
+        .update({
+          status: 'steal_open',
+          buzzed_player_id: null,
+          buzzed_team: null,
+          steal_ends_at: stealEndsAt,
+          steal_attempted_ids: updatedAttempts,
+        })
+        .eq('id', room.id)
+        .select()
+        .single();
+
+      if (data) {
+        lastStatusRef.current = data.status;
+        setRoom(data);
+      }
+    } else {
+      const next = await getNextTurnFromDb();
+      await finishQuestion(next.nextPlayerId, next.nextTeam);
+    }
   }
 
-  async function finishQuestion(nextPlayerId) {
+  async function finishQuestion(nextPlayerId, nextTeam) {
     const currentPlayed = room.played_question_ids || [];
     const updatedPlayed =
       activeQuestion && !currentPlayed.includes(activeQuestion.id)
@@ -393,9 +555,12 @@ export default function HostPage() {
         status: 'board',
         active_question_id: null,
         buzzed_player_id: null,
+        buzzed_team: null,
         answer_ends_at: null,
         steal_ends_at: null,
+        steal_attempted_ids: [],
         active_player_id: nextPlayerId || room.active_player_id,
+        active_team: nextTeam || room.active_team,
         played_question_ids: updatedPlayed,
       })
       .eq('id', room.id)
@@ -406,7 +571,10 @@ export default function HostPage() {
       alert('Fehler beim Abschließen der Frage: ' + error.message);
       return;
     }
-    if (data) setRoom(data);
+    if (data) {
+      lastStatusRef.current = data.status;
+      setRoom(data);
+    }
   }
 
   async function endGameAndSaveStats() {
@@ -417,7 +585,10 @@ export default function HostPage() {
       .eq('id', room.id)
       .select()
       .single();
-    if (data) setRoom(data);
+    if (data) {
+      lastStatusRef.current = data.status;
+      setRoom(data);
+    }
 
     if (statsSaved || players.length === 0) return;
     setStatsSaved(true);
@@ -483,8 +654,18 @@ export default function HostPage() {
 
   const activePlayer = players.find((p) => p.id === room.active_player_id);
   const buzzedPlayer = players.find((p) => p.id === room.buzzed_player_id);
-  const playedIds = room.played_question_ids || [];
+  const activeTeams = getActiveTeamsList(players);
+  const activeTeamObj = activeTeams.find((t) => t.teamNumber === room.active_team);
 
+  const currentTurnLabel = room.is_team_mode
+    ? `Team ${room.active_team} (${activeTeamObj?.members.map((m) => m.name).join(' & ') || ''})`
+    : activePlayer?.name || 'Spieler';
+
+  const buzzedLabel = room.is_team_mode && buzzedPlayer
+    ? `${buzzedPlayer.name} (Team ${buzzedPlayer.team_number || 1})`
+    : buzzedPlayer?.name || 'Ein Spieler';
+
+  const playedIds = room.played_question_ids || [];
   const activeBoardIds = getSelectedIdsForBoard(room.board_number);
   const boardCategories = activeBoardIds
     .map((id) => categories.find((c) => c.id === id))
@@ -735,7 +916,9 @@ export default function HostPage() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                   <span>{idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`}</span>
                   {p.avatar_url && <img src={p.avatar_url} alt="" className="chip-avatar" />}
-                  <span>{p.name}</span>
+                  <span>
+                    {p.name} {room.is_team_mode ? `(Team ${p.team_number || 1})` : ''}
+                  </span>
                 </div>
                 <strong style={{ color: p.score >= 0 ? '#22c55e' : '#ef4444' }}>{p.score} Pkt.</strong>
               </div>
@@ -751,21 +934,76 @@ export default function HostPage() {
           </div>
         </div>
       ) : room.status === 'lobby' ? (
-        /* WARTE-LOBBY */
+        /* WARTE-LOBBY MIT TEAM-ZUWEISUNG & KICK */
         <div className="host-lobby-box">
           <h2>Lobby bereit – Code: <span style={{ color: '#38bdf8' }}>{room.code}</span></h2>
-          <p style={{ color: '#94a3b8' }}>
-            Alle Spieler sehen das Board auf ihrem Handy, sobald du startest.
+
+          {/* Modus-Umschalter: Solo vs. Teams */}
+          <div className="host-controls">
+            <button
+              className={!room.is_team_mode ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => toggleTeamMode(false)}
+            >
+              👤 Jeder gegen Jeden (Solo)
+            </button>
+            <button
+              className={room.is_team_mode ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => toggleTeamMode(true)}
+            >
+              👥 Team-Modus (2v2 / 2v3 / 2v2v2)
+            </button>
+          </div>
+
+          <p style={{ color: '#94a3b8', fontSize: '0.9rem' }}>
+            {room.is_team_mode
+              ? 'Weise jedem Spieler unten ein Team (T1–T4) zu. Du kannst oben auch jederzeit den Board-Builder öffnen.'
+              : 'Alle gejointen Spieler erscheinen hier live. Du kannst unerwünschte Spieler kicken oder oben das Board anpassen.'}
           </p>
+
           <div className="host-lobby-players">
             {players.map((p) => (
-              <div key={p.id} className="lobby-player-chip">
-                {p.avatar_url && <img src={p.avatar_url} alt="" className="chip-avatar" />}
-                <span>{p.name}</span>
-                <button onClick={() => removePlayer(p.id)} className="btn-delete-small">✕</button>
+              <div key={p.id} className="lobby-player-card">
+                <div className="lobby-player-header">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    {p.avatar_url ? (
+                      <img src={p.avatar_url} alt="" className="chip-avatar" />
+                    ) : (
+                      <div
+                        className="chip-avatar"
+                        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900, color: '#38bdf8' }}
+                      >
+                        {p.name.charAt(0).toUpperCase()}
+                      </div>
+                    )}
+                    <span>{p.name}</span>
+                  </div>
+                  <button
+                    onClick={() => kickPlayer(p.id)}
+                    className="btn-delete-small"
+                    title="Spieler kicken"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                {room.is_team_mode && (
+                  <div className="team-selector-pills">
+                    {[1, 2, 3, 4].map((tNum) => (
+                      <button
+                        key={tNum}
+                        type="button"
+                        className={`team-pill-btn ${(p.team_number || 1) === tNum ? 'active' : ''}`}
+                        onClick={() => assignPlayerTeam(p.id, tNum)}
+                      >
+                        T{tNum}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
           </div>
+
           <div className="host-controls">
             <button className="btn-secondary" onClick={() => setActiveTab('builder')}>
               Kategorien & Board anpassen
@@ -803,36 +1041,75 @@ export default function HostPage() {
         </div>
       )}
 
-      {/* Scoreboard unten */}
+      {/* Scoreboard unten: im Team-Modus nach Teams gruppiert, im Solo-Modus alle Spieler mit leuchtendem Kasten */}
       <footer className="scoreboard-bar">
-        {players.map((p) => (
-          <div
-            key={p.id}
-            className={`player-score-card ${p.id === room.active_player_id ? 'active-turn' : ''}`}
-            onClick={() => selectActivePlayer(p.id)}
-          >
-            <div className="player-score-top">
-              {p.avatar_url && <img src={p.avatar_url} alt="" className="chip-avatar" />}
-              <div className="player-score-name">
-                {p.id === room.active_player_id ? '🎯 ' : ''}
-                {p.name}
-              </div>
-            </div>
-            <div className={`player-score-value ${p.score < 0 ? 'negative' : ''}`}>
-              {p.score}
-            </div>
-            <div className="score-mini-controls" onClick={(e) => e.stopPropagation()}>
-              <button className="score-mini-btn" onClick={() => updatePlayerScore(p.id, -50)}>-50</button>
-              <button className="score-mini-btn" onClick={() => updatePlayerScore(p.id, 50)}>+50</button>
-            </div>
-          </div>
-        ))}
+        {room.is_team_mode
+          ? activeTeams.map((team) => {
+              const isTurn = team.teamNumber === room.active_team;
+              return (
+                <div
+                  key={team.teamNumber}
+                  className={`player-score-card ${isTurn ? 'active-turn' : ''}`}
+                  onClick={() => selectActiveTurn(team.members[0]?.id, team.teamNumber)}
+                >
+                  {isTurn && <div className="turn-tag-badge">🎯 Am Zug</div>}
+                  <div className="player-score-name">Team {team.teamNumber}</div>
+                  <div className="team-members-sub">
+                    {team.members.map((m) => m.name).join(' & ')}
+                  </div>
+                  <div className={`player-score-value ${team.score < 0 ? 'negative' : ''}`}>
+                    {team.score}
+                  </div>
+                  <div className="score-mini-controls" onClick={(e) => e.stopPropagation()}>
+                    <button className="score-mini-btn" onClick={() => updateTurnPoints(null, team.teamNumber, -50)}>-50</button>
+                    <button className="score-mini-btn" onClick={() => updateTurnPoints(null, team.teamNumber, 50)}>+50</button>
+                  </div>
+                </div>
+              );
+            })
+          : players.map((p) => {
+              const isTurn = p.id === room.active_player_id;
+              return (
+                <div
+                  key={p.id}
+                  className={`player-score-card ${isTurn ? 'active-turn' : ''}`}
+                  onClick={() => selectActiveTurn(p.id, p.team_number || 1)}
+                >
+                  {isTurn && <div className="turn-tag-badge">🎯 Am Zug</div>}
+                  <div className="player-score-top">
+                    {p.avatar_url ? (
+                      <img src={p.avatar_url} alt="" className="chip-avatar" />
+                    ) : (
+                      <div
+                        className="chip-avatar"
+                        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900, color: '#38bdf8' }}
+                      >
+                        {p.name.charAt(0).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="player-score-name">{p.name}</div>
+                  </div>
+                  <div className={`player-score-value ${p.score < 0 ? 'negative' : ''}`}>
+                    {p.score}
+                  </div>
+                  <div className="score-mini-controls" onClick={(e) => e.stopPropagation()}>
+                    <button className="score-mini-btn" onClick={() => updateTurnPoints(p.id, 1, -50)}>-50</button>
+                    <button className="score-mini-btn" onClick={() => updateTurnPoints(p.id, 1, 50)}>+50</button>
+                  </div>
+                </div>
+              );
+            })}
       </footer>
 
       {/* Fragen-Modal für den Host */}
       {activeQuestion && (
         <div className="question-overlay">
           <div className="question-modal">
+            {/* IMMER sichtbar über der Frage: Wer gerade dran ist */}
+            <div className="question-turn-header">
+              🎯 Dran ist: {currentTurnLabel}
+            </div>
+
             <div className="modal-meta">
               <span>{activeQuestion.points} PUNKTE</span>
               {(room.status === 'primary_answer' || room.status === 'steal_open') && (
@@ -856,28 +1133,29 @@ export default function HostPage() {
             </div>
 
             {room.status === 'primary_answer' && (
-              <>
-                <div className="modal-status-banner status-primary">
-                  Dran ist: {activePlayer?.name || 'Spieler'} ({secondsLeft}s)
-                </div>
-                <div className="modal-actions">
-                  <button className="btn-correct" onClick={handlePrimaryCorrect}>
-                    Richtig (+{activeQuestion.points})
-                  </button>
-                  <button className="btn-wrong" onClick={handlePrimaryWrong}>
-                    Falsch (-{Math.floor(activeQuestion.points / 2)} & Steal öffnen)
-                  </button>
-                </div>
-              </>
+              <div className="modal-actions">
+                <button className="btn-correct" onClick={handlePrimaryCorrect}>
+                  Richtig (+{activeQuestion.points})
+                </button>
+                <button className="btn-wrong" onClick={handlePrimaryWrong}>
+                  Falsch (-{Math.floor(activeQuestion.points / 2)} & Steal öffnen)
+                </button>
+              </div>
             )}
 
             {room.status === 'steal_open' && (
               <>
                 <div className="modal-status-banner status-steal">
-                  STEAL OFFEN! Alle außer {activePlayer?.name} dürfen buzzern! ({secondsLeft}s)
+                  STEAL OFFEN! Verbleibende {room.is_team_mode ? 'Teams' : 'Spieler'} dürfen buzzern! ({secondsLeft}s)
                 </div>
                 <div className="modal-actions">
-                  <button className="btn-secondary" onClick={() => finishQuestion(getNextPlayerId(room.active_player_id))}>
+                  <button
+                    className="btn-secondary"
+                    onClick={async () => {
+                      const next = await getNextTurnFromDb();
+                      await finishQuestion(next.nextPlayerId, next.nextTeam);
+                    }}
+                  >
                     Abbrechen / Niemand weiß es
                   </button>
                 </div>
@@ -887,7 +1165,7 @@ export default function HostPage() {
             {room.status === 'steal_buzzed' && (
               <>
                 <div className="modal-status-banner status-buzzed">
-                  🚨 {buzzedPlayer?.name} hat gestealt!
+                  🚨 {buzzedLabel} hat gestealt!
                 </div>
                 <div className="modal-actions">
                   <button className="btn-correct" onClick={handleStealCorrect}>
@@ -906,7 +1184,13 @@ export default function HostPage() {
                   Zeit abgelaufen! Niemand hat gebuzzert.
                 </div>
                 <div className="modal-actions">
-                  <button className="btn-primary" onClick={() => finishQuestion(getNextPlayerId(room.active_player_id))}>
+                  <button
+                    className="btn-primary"
+                    onClick={async () => {
+                      const next = await getNextTurnFromDb();
+                      await finishQuestion(next.nextPlayerId, next.nextTeam);
+                    }}
+                  >
                     Zurück zum Board
                   </button>
                 </div>

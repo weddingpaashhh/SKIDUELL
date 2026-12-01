@@ -258,3 +258,86 @@
   color: #94a3b8;
   font-size: 0.8rem;
 }
+
+/* Live-Scoreboard unten für alle Spieler */
+.player-scoreboard-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+
+.player-mini-card {
+  background: var(--bg-card);
+  backdrop-filter: blur(12px);
+  border: 1.5px solid var(--border-glass);
+  border-radius: 12px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+
+.player-mini-card.active-turn {
+  border-color: var(--accent-gold);
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.25);
+}
+
+.player-mini-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.player-mini-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+  background-color: #0f172a;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+  font-weight: 900;
+  color: var(--accent-cyan);
+  flex-shrink: 0;
+}
+
+.player-mini-name {
+  font-size: 0.82rem;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.player-mini-score {
+  font-size: 1.05rem;
+  font-weight: 900;
+  color: #34d399;
+}
+
+.player-mini-score.negative {
+  color: #f43f5e;
+}
+
+.player-mini-card.active-turn {
+  border: 2px solid var(--accent-gold);
+  background: linear-gradient(180deg, rgba(251, 191, 36, 0.22), rgba(15, 23, 42, 0.92));
+  box-shadow: 0 0 18px rgba(251, 191, 36, 0.4);
+  transform: translateY(-3px);
+}
+
+.player-q-turn-banner {
+  background: rgba(251, 191, 36, 0.16);
+  border: 1px solid var(--accent-gold);
+  color: var(--accent-gold);
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 900;
+  align-self: center;
+}
