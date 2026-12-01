@@ -1,9 +1,12 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabaseClient';
 import { useAuth } from '../context/AuthContext';
 import { playSound } from '../utils/sound';
 import '../styles/HostPage.css';
+
+const PRIMARY_DURATION_MS = 30000; // 30 Sekunden Antwortzeit
+const STEAL_DURATION_MS = 10000;   // 10 Sekunden Steal-Zeit
 
 export default function HostPage() {
   const { code } = useParams();
@@ -21,9 +24,10 @@ export default function HostPage() {
 
   // Spiel-States
   const [activeQuestion, setActiveQuestion] = useState(null);
-  const [stealSecondsLeft, setStealSecondsLeft] = useState(0);
-  const [showAnswer, setShowAnswer] = useState(false);
+  const [timerProgress, setTimerProgress] = useState(100); // 100% -> 0%
+  const [secondsLeft, setSecondsLeft] = useState(0);
   const [statsSaved, setStatsSaved] = useState(false);
+  const timeoutTriggeredRef = useRef(false);
 
   // Builder & Editor States
   const [builderBoard, setBuilderBoard] = useState(1);
@@ -37,6 +41,16 @@ export default function HostPage() {
   useEffect(() => {
     fetchAll();
   }, [code]);
+
+  // Synchronisiere activeQuestion, falls Host neu lädt
+  useEffect(() => {
+    if (room?.active_question_id && questions.length > 0) {
+      const found = questions.find((q) => q.id === room.active_question_id);
+      if (found) setActiveQuestion(found);
+    } else if (!room?.active_question_id) {
+      setActiveQuestion(null);
+    }
+  }, [room?.active_question_id, questions]);
 
   useEffect(() => {
     if (!room?.id) return;
@@ -65,28 +79,51 @@ export default function HostPage() {
     };
   }, [room?.id, room?.status, soundEnabled]);
 
+  // Gemeinsamer Timer für 30s Erstantwort & 10s Steal
   useEffect(() => {
-    if (room?.status !== 'steal_open' || !room?.steal_ends_at) {
-      setStealSecondsLeft(0);
-      return;
+    timeoutTriggeredRef.current = false;
+
+    if (room?.status === 'primary_answer' && room?.answer_ends_at) {
+      const interval = setInterval(() => {
+        const remaining = new Date(room.answer_ends_at).getTime() - Date.now();
+        const pct = Math.max(0, Math.min(100, (remaining / PRIMARY_DURATION_MS) * 100));
+        const secs = Math.max(0, Math.ceil(remaining / 1000));
+        setTimerProgress(pct);
+        setSecondsLeft(secs);
+
+        if (remaining <= 0 && !timeoutTriggeredRef.current) {
+          timeoutTriggeredRef.current = true;
+          clearInterval(interval);
+          handlePrimaryWrong(); // 30s abgelaufen -> automatisch falsch & Steal öffnen
+        }
+      }, 100);
+      return () => clearInterval(interval);
     }
 
-    const interval = setInterval(() => {
-      const diff = Math.ceil((new Date(room.steal_ends_at).getTime() - Date.now()) / 1000);
-      if (diff <= 0) {
-        setStealSecondsLeft(0);
-        clearInterval(interval);
-        handleStealTimeout();
-      } else {
-        if (diff <= 3 && diff !== stealSecondsLeft) {
+    if (room?.status === 'steal_open' && room?.steal_ends_at) {
+      const interval = setInterval(() => {
+        const remaining = new Date(room.steal_ends_at).getTime() - Date.now();
+        const pct = Math.max(0, Math.min(100, (remaining / STEAL_DURATION_MS) * 100));
+        const secs = Math.max(0, Math.ceil(remaining / 1000));
+        setTimerProgress(pct);
+        setSecondsLeft(secs);
+
+        if (secs <= 3 && secs > 0) {
           playSound('tick', soundEnabled);
         }
-        setStealSecondsLeft(diff);
-      }
-    }, 250);
 
-    return () => clearInterval(interval);
-  }, [room?.status, room?.steal_ends_at, stealSecondsLeft]);
+        if (remaining <= 0 && !timeoutTriggeredRef.current) {
+          timeoutTriggeredRef.current = true;
+          clearInterval(interval);
+          handleStealTimeout();
+        }
+      }, 200);
+      return () => clearInterval(interval);
+    }
+
+    setTimerProgress(100);
+    setSecondsLeft(0);
+  }, [room?.status, room?.answer_ends_at, room?.steal_ends_at]);
 
   async function fetchAll() {
     const { data: roomData } = await supabase.from('rooms').select('*').eq('code', code).single();
@@ -187,13 +224,14 @@ export default function HostPage() {
 
   async function openQuestion(question) {
     setActiveQuestion(question);
-    setShowAnswer(false);
+    const answerEndsAt = new Date(Date.now() + PRIMARY_DURATION_MS).toISOString();
     await supabase
       .from('rooms')
       .update({
         status: 'primary_answer',
         active_question_id: question.id,
         buzzed_player_id: null,
+        answer_ends_at: answerEndsAt,
         steal_ends_at: null,
       })
       .eq('id', room.id);
@@ -206,22 +244,25 @@ export default function HostPage() {
   }
 
   async function handlePrimaryCorrect() {
+    if (!activeQuestion) return;
     playSound('correct', soundEnabled);
     await updatePlayerScore(room.active_player_id, activeQuestion.points);
     await finishQuestion(getNextPlayerId(room.active_player_id));
   }
 
   async function handlePrimaryWrong() {
+    if (!activeQuestion) return;
     playSound('wrong', soundEnabled);
     const penalty = Math.floor(activeQuestion.points / 2);
     await updatePlayerScore(room.active_player_id, -penalty);
 
-    const endsAt = new Date(Date.now() + 10000).toISOString();
+    const stealEndsAt = new Date(Date.now() + STEAL_DURATION_MS).toISOString();
     await supabase
       .from('rooms')
       .update({
         status: 'steal_open',
-        steal_ends_at: endsAt,
+        answer_ends_at: null,
+        steal_ends_at: stealEndsAt,
         buzzed_player_id: null,
       })
       .eq('id', room.id);
@@ -231,14 +272,13 @@ export default function HostPage() {
     if (room?.status !== 'steal_open') return;
     playSound('wrong', soundEnabled);
     await supabase.from('rooms').update({ status: 'reveal', steal_ends_at: null }).eq('id', room.id);
-    setShowAnswer(true);
   }
 
   async function handleStealCorrect() {
+    if (!activeQuestion) return;
     playSound('correct', soundEnabled);
     await updatePlayerScore(room.buzzed_player_id, activeQuestion.points);
 
-    // Steal-Statistik im Profil hochzählen
     const stealer = players.find((p) => p.id === room.buzzed_player_id);
     if (stealer?.profile_id) {
       const { data: prof } = await supabase.from('profiles').select('steals_won').eq('id', stealer.profile_id).single();
@@ -251,6 +291,7 @@ export default function HostPage() {
   }
 
   async function handleStealWrong() {
+    if (!activeQuestion) return;
     playSound('wrong', soundEnabled);
     const penalty = Math.floor(activeQuestion.points / 2);
     await updatePlayerScore(room.buzzed_player_id, -penalty);
@@ -264,13 +305,13 @@ export default function HostPage() {
       : currentPlayed;
 
     setActiveQuestion(null);
-    setShowAnswer(false);
     await supabase
       .from('rooms')
       .update({
         status: 'board',
         active_question_id: null,
         buzzed_player_id: null,
+        answer_ends_at: null,
         steal_ends_at: null,
         active_player_id: nextPlayerId || room.active_player_id,
         played_question_ids: updatedPlayed,
@@ -278,7 +319,6 @@ export default function HostPage() {
       .eq('id', room.id);
   }
 
-  // Spiel beenden & Statistiken in Profiles speichern
   async function endGameAndSaveStats() {
     playSound('win', soundEnabled);
     await supabase.from('rooms').update({ status: 'finished' }).eq('id', room.id);
@@ -362,6 +402,9 @@ export default function HostPage() {
   const editorPointOptions = editorBoard === 1 ? [100, 200, 300, 400, 500] : [200, 400, 600, 800, 1000];
   const sortedLeaderboard = [...players].sort((a, b) => b.score - a.score);
 
+  // Farbe der Timer-Leiste (Grün -> Gelb -> Rot)
+  const barColor = timerProgress > 50 ? '#22c55e' : timerProgress > 25 ? '#f59e0b' : '#ef4444';
+
   return (
     <div className="host-layout">
       <header className="host-topbar">
@@ -417,7 +460,7 @@ export default function HostPage() {
         </div>
       </header>
 
-      {/* TAB 2: BOARD-BUILDER & KATEGORIE-MIXER */}
+      {/* TAB 2: BOARD-BUILDER */}
       {activeTab === 'builder' ? (
         <div className="builder-container">
           <div className="builder-header-bar">
@@ -453,10 +496,7 @@ export default function HostPage() {
                   <div style={{ fontSize: '0.75rem', color: '#93c5fd' }}>Spalte {index + 1}</div>
                   <strong>{cat.title}</strong>
                   <div className="slot-actions">
-                    <button
-                      className="score-mini-btn"
-                      onClick={() => swapSingleCategory(builderBoard, id)}
-                    >
+                    <button className="score-mini-btn" onClick={() => swapSingleCategory(builderBoard, id)}>
                       🔄 Tauschen
                     </button>
                     <button
@@ -472,7 +512,7 @@ export default function HostPage() {
             })}
           </div>
 
-          <h3>Alle verfügbaren Kategorien (anklicken zum Hinzufügen/Entfernen):</h3>
+          <h3>Alle verfügbaren Kategorien:</h3>
           <div className="pool-grid">
             {builderPool.map((cat) => {
               const isSelected = builderSelectedIds.includes(cat.id);
@@ -545,7 +585,7 @@ export default function HostPage() {
                 onChange={(e) => setQuestionText(e.target.value)}
               />
               <input
-                placeholder="Richtige Antwort (nur für dich sichtbar)"
+                placeholder="Richtige Antwort (nur für dich als Host sichtbar)"
                 value={answerText}
                 onChange={(e) => setAnswerText(e.target.value)}
               />
@@ -583,7 +623,7 @@ export default function HostPage() {
           </div>
         </div>
       ) : room.status === 'finished' ? (
-        /* SIEGEREHRUNG PODIUM */
+        /* SIEGEREHRUNG */
         <div className="host-lobby-box">
           <h1 style={{ color: '#facc15', fontSize: '2.4rem' }}>🏆 Siegerehrung!</h1>
           <div className="host-lobby-players" style={{ flexDirection: 'column', width: '100%', maxWidth: '460px' }}>
@@ -616,11 +656,11 @@ export default function HostPage() {
           </div>
         </div>
       ) : room.status === 'lobby' ? (
-        /* WARTE-LOBBY VOR SPIELSTART */
+        /* WARTE-LOBBY */
         <div className="host-lobby-box">
           <h2>Lobby bereit – Code: <span style={{ color: '#38bdf8' }}>{room.code}</span></h2>
           <p style={{ color: '#94a3b8' }}>
-            Du kannst oben im <strong>Board-Builder</strong> deine 6 Kategorien anpassen, während die anderen joinen.
+            Alle Spieler sehen das Board auf ihrem Handy, sobald du startest.
           </p>
           <div className="host-lobby-players">
             {players.map((p) => (
@@ -694,27 +734,38 @@ export default function HostPage() {
         ))}
       </footer>
 
-      {/* Fragen-Modal */}
+      {/* Fragen-Modal für den Host (inkl. Timer-Leiste & sofort sichtbarer Lösung) */}
       {activeQuestion && (
         <div className="question-overlay">
           <div className="question-modal">
             <div className="modal-meta">
               <span>{activeQuestion.points} PUNKTE</span>
-              <button className="btn-secondary" onClick={() => setShowAnswer(!showAnswer)}>
-                {showAnswer ? 'Lösung verbergen' : 'Lösung anzeigen'}
-              </button>
+              {(room.status === 'primary_answer' || room.status === 'steal_open') && (
+                <span style={{ color: barColor, fontWeight: 900 }}>⏱ {secondsLeft}s</span>
+              )}
             </div>
+
+            {/* Farbige Timer-Leiste */}
+            {(room.status === 'primary_answer' || room.status === 'steal_open') && (
+              <div className="timer-bar-track">
+                <div
+                  className="timer-bar-fill"
+                  style={{ width: `${timerProgress}%`, backgroundColor: barColor }}
+                />
+              </div>
+            )}
 
             <div className="modal-question-text">{activeQuestion.question_text}</div>
 
-            {showAnswer && (
-              <div className="modal-answer-box">Lösung: {activeQuestion.answer_text}</div>
-            )}
+            {/* Lösung direkt für den Host sichtbar */}
+            <div className="modal-answer-box">
+              Lösung (nur für dich sichtbar): {activeQuestion.answer_text}
+            </div>
 
             {room.status === 'primary_answer' && (
               <>
                 <div className="modal-status-banner status-primary">
-                  Dran ist: {activePlayer?.name || 'Spieler'}
+                  Dran ist: {activePlayer?.name || 'Spieler'} ({secondsLeft}s)
                 </div>
                 <div className="modal-actions">
                   <button className="btn-correct" onClick={handlePrimaryCorrect}>
@@ -730,7 +781,7 @@ export default function HostPage() {
             {room.status === 'steal_open' && (
               <>
                 <div className="modal-status-banner status-steal">
-                  STEAL OFFEN! Alle außer {activePlayer?.name} dürfen buzzern! ({stealSecondsLeft}s)
+                  STEAL OFFEN! Alle außer {activePlayer?.name} dürfen buzzern! ({secondsLeft}s)
                 </div>
                 <div className="modal-actions">
                   <button className="btn-secondary" onClick={() => finishQuestion(getNextPlayerId(room.active_player_id))}>

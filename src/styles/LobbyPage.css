@@ -2,20 +2,23 @@
   min-height: 100dvh;
   max-width: 540px;
   margin: 0 auto;
-  padding: 20px 16px 40px;
+  padding: 20px 16px 44px;
   display: flex;
   flex-direction: column;
   gap: 18px;
+  animation: slide-up-fade 0.45s ease-out;
 }
 
 .lobby-account-bar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background-color: #1e293b;
-  border: 1px solid #334155;
+  background: var(--bg-card);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--border-glass);
   padding: 10px 14px;
-  border-radius: 14px;
+  border-radius: 16px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
 .account-pill {
@@ -27,66 +30,79 @@
 }
 
 .account-avatar-mini {
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   object-fit: cover;
-  border: 2px solid #38bdf8;
+  border: 2px solid var(--accent-cyan);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.4);
   background-color: #0f172a;
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: 900;
-  color: #38bdf8;
+  color: var(--accent-cyan);
 }
 
 .lobby-header {
   text-align: center;
-  margin: 4px 0;
+  margin: 8px 0;
+  animation: float-slow 4s ease-in-out infinite;
 }
 
 .lobby-title {
-  font-size: 2.6rem;
+  font-size: 3.1rem;
   font-weight: 900;
-  letter-spacing: 3px;
-  color: #38bdf8;
+  letter-spacing: 4px;
+  background: linear-gradient(90deg, #38bdf8, #fbbf24, #f43f5e, #38bdf8);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: shimmer-sweep 6s linear infinite;
+  filter: drop-shadow(0 4px 18px rgba(56, 189, 248, 0.35));
 }
 
 .lobby-subtitle {
   color: #94a3b8;
   font-size: 0.95rem;
+  letter-spacing: 0.5px;
 }
 
 .lobby-card {
-  background-color: #1e293b;
-  border: 1px solid #334155;
-  border-radius: 16px;
-  padding: 20px;
+  background: var(--bg-card);
+  backdrop-filter: blur(16px);
+  border: 1px solid var(--border-glass);
+  border-radius: 20px;
+  padding: 22px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
+  box-shadow: 0 14px 35px rgba(0, 0, 0, 0.45);
 }
 
 .lobby-code-input {
   text-transform: uppercase;
   text-align: center;
-  font-size: 1.5rem;
+  font-size: 1.7rem;
   font-weight: 900;
-  letter-spacing: 6px;
+  letter-spacing: 8px;
+  color: var(--accent-gold);
 }
 
 .btn-join {
-  background-color: #22c55e;
-  color: #052e16;
-  padding: 14px;
-  font-size: 1.05rem;
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #fff;
+  padding: 15px;
+  font-size: 1.1rem;
+  box-shadow: 0 6px 20px rgba(16, 185, 129, 0.35);
 }
 
 .btn-host {
-  background-color: #38bdf8;
-  color: #082f49;
-  padding: 14px;
-  font-size: 1.05rem;
+  background: linear-gradient(135deg, #38bdf8, #2563eb);
+  color: #fff;
+  padding: 15px;
+  font-size: 1.1rem;
+  box-shadow: 0 6px 20px rgba(56, 189, 248, 0.35);
 }
 
 .auth-tabs {
@@ -96,13 +112,13 @@
 
 .auth-tab {
   flex: 1;
-  padding: 8px;
-  background-color: #0f172a;
+  padding: 9px;
+  background-color: rgba(2, 6, 23, 0.6);
   color: #94a3b8;
-  border-radius: 8px;
+  border-radius: 10px;
 }
 
 .auth-tab.active {
-  background-color: #38bdf8;
-  color: #082f49;
+  background: linear-gradient(135deg, #38bdf8, #0284c7);
+  color: #fff;
 }

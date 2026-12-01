@@ -5,6 +5,9 @@ import { useAuth } from '../context/AuthContext';
 import { playSound } from '../utils/sound';
 import '../styles/PlayerPage.css';
 
+const PRIMARY_DURATION_MS = 30000;
+const STEAL_DURATION_MS = 10000;
+
 export default function PlayerPage() {
   const { code } = useParams();
   const navigate = useNavigate();
@@ -14,6 +17,10 @@ export default function PlayerPage() {
   const [room, setRoom] = useState(null);
   const [me, setMe] = useState(null);
   const [allPlayers, setAllPlayers] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [questions, setQuestions] = useState([]);
+
+  const [timerProgress, setTimerProgress] = useState(100);
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [buzzing, setBuzzing] = useState(false);
 
@@ -45,19 +52,31 @@ export default function PlayerPage() {
     };
   }, [room?.id]);
 
+  // Synchroner Timer-Balken für 30s Erstantwort & 10s Steal
   useEffect(() => {
-    if (room?.status !== 'steal_open' || !room?.steal_ends_at) {
-      setSecondsLeft(0);
-      return;
+    if (room?.status === 'primary_answer' && room?.answer_ends_at) {
+      const interval = setInterval(() => {
+        const remaining = new Date(room.answer_ends_at).getTime() - Date.now();
+        const pct = Math.max(0, Math.min(100, (remaining / PRIMARY_DURATION_MS) * 100));
+        setTimerProgress(pct);
+        setSecondsLeft(Math.max(0, Math.ceil(remaining / 1000)));
+      }, 100);
+      return () => clearInterval(interval);
     }
 
-    const interval = setInterval(() => {
-      const diff = Math.ceil((new Date(room.steal_ends_at).getTime() - Date.now()) / 1000);
-      setSecondsLeft(diff > 0 ? diff : 0);
-    }, 200);
+    if (room?.status === 'steal_open' && room?.steal_ends_at) {
+      const interval = setInterval(() => {
+        const remaining = new Date(room.steal_ends_at).getTime() - Date.now();
+        const pct = Math.max(0, Math.min(100, (remaining / STEAL_DURATION_MS) * 100));
+        setTimerProgress(pct);
+        setSecondsLeft(Math.max(0, Math.ceil(remaining / 1000)));
+      }, 100);
+      return () => clearInterval(interval);
+    }
 
-    return () => clearInterval(interval);
-  }, [room?.status, room?.steal_ends_at]);
+    setTimerProgress(100);
+    setSecondsLeft(0);
+  }, [room?.status, room?.answer_ends_at, room?.steal_ends_at]);
 
   async function loadInitialData() {
     const { data: roomData } = await supabase.from('rooms').select('*').eq('code', code).single();
@@ -67,6 +86,12 @@ export default function PlayerPage() {
     }
     setRoom(roomData);
     await refreshPlayers(roomData.id);
+
+    const { data: cats } = await supabase.from('categories').select('*').order('sort_order', { ascending: true });
+    setCategories(cats || []);
+
+    const { data: qs } = await supabase.from('questions').select('*').order('points', { ascending: true });
+    setQuestions(qs || []);
   }
 
   async function refreshPlayers(roomId) {
@@ -101,48 +126,56 @@ export default function PlayerPage() {
   if (!room || !me) return <div className="player-container">Verbinde mit Raum {code}...</div>;
 
   const isMyPrimaryTurn = room.active_player_id === playerId;
+  const activeTurnPlayer = allPlayers.find((p) => p.id === room.active_player_id);
   const canSteal = room.status === 'steal_open' && !isMyPrimaryTurn;
   const iBuzzedFirst = room.status === 'steal_buzzed' && room.buzzed_player_id === playerId;
 
   const sortedRank = [...allPlayers].sort((a, b) => b.score - a.score).findIndex((p) => p.id === playerId) + 1;
 
+  // Board-Daten für die schreibgeschützte Spieler-Ansicht
+  const rawIds = room.board_number === 1 ? room.board1_category_ids : room.board2_category_ids;
+  const boardCategories = rawIds && rawIds.length > 0
+    ? rawIds.map((id) => categories.find((c) => c.id === id)).filter(Boolean)
+    : categories.filter((c) => c.board_number === room.board_number).slice(0, 6);
+  const pointRows = room.board_number === 1 ? [100, 200, 300, 400, 500] : [200, 400, 600, 800, 1000];
+  const playedIds = room.played_question_ids || [];
+
+  // Aktive Frage & Kategorie ermitteln
+  const activeQuestion = room.active_question_id
+    ? questions.find((q) => q.id === room.active_question_id)
+    : null;
+  const activeCategory = activeQuestion
+    ? categories.find((c) => c.id === activeQuestion.category_id)
+    : null;
+
+  const isQuestionVisible = Boolean(
+    activeQuestion && ['primary_answer', 'steal_open', 'steal_buzzed', 'reveal'].includes(room.status)
+  );
+
+  // Farbe der Timer-Leiste
+  const barColor = timerProgress > 50 ? '#22c55e' : timerProgress > 25 ? '#f59e0b' : '#ef4444';
+
   let buttonClass = 'buzzer-button buzzer-locked';
   let mainLabel = 'Gesperrt';
-  let subLabel = 'Warte auf nächste Frage';
+  let subLabel = 'Warte auf Freigabe';
 
-  if (room.status === 'lobby') {
-    mainLabel = 'Bereit!';
-    subLabel = 'Host startet gleich...';
-  } else if (room.status === 'finished') {
-    buttonClass = 'buzzer-button buzzer-won';
-    mainLabel = `Platz #${sortedRank}`;
-    subLabel = `Endstand: ${me.score} Punkte`;
-  } else if (room.status === 'board') {
+  if (room.status === 'primary_answer') {
     if (isMyPrimaryTurn) {
       buttonClass = 'buzzer-button buzzer-active-turn';
       mainLabel = 'Du bist dran!';
-      subLabel = 'Wähle eine Kategorie';
+      subLabel = `Noch ${secondsLeft}s zum Antworten`;
     } else {
-      mainLabel = 'Board aktiv';
-      subLabel = `Aktuell Platz #${sortedRank}`;
-    }
-  } else if (room.status === 'primary_answer') {
-    if (isMyPrimaryTurn) {
-      buttonClass = 'buzzer-button buzzer-active-turn';
-      mainLabel = 'Antworte!';
-      subLabel = 'Nur du darfst lösen';
-    } else {
-      mainLabel = 'Bereit machen';
-      subLabel = 'Bei falscher Antwort kommt der Steal!';
+      mainLabel = 'Gesperrt';
+      subLabel = `${activeTurnPlayer?.name || 'Spieler'} antwortet...`;
     }
   } else if (room.status === 'steal_open') {
     if (isMyPrimaryTurn) {
       mainLabel = 'Gesperrt';
-      subLabel = 'Deine Antwort war falsch';
+      subLabel = 'Steal läuft für die anderen';
     } else {
       buttonClass = 'buzzer-button buzzer-steal-ready';
       mainLabel = 'STEAL!';
-      subLabel = `Noch ${secondsLeft}s – Jetzt drücken!`;
+      subLabel = `Noch ${secondsLeft}s – Drücken!`;
     }
   } else if (room.status === 'steal_buzzed') {
     if (iBuzzedFirst) {
@@ -151,7 +184,7 @@ export default function PlayerPage() {
       subLabel = 'Sag jetzt deine Lösung!';
     } else {
       mainLabel = 'Zu langsam!';
-      subLabel = 'Jemand anderes war schneller';
+      subLabel = 'Jemand anderes hat gebuzzert';
     }
   }
 
@@ -170,12 +203,82 @@ export default function PlayerPage() {
         </div>
       </header>
 
-      <main className="buzzer-area">
-        <button className={buttonClass} onClick={handleStealBuzz} disabled={!canSteal}>
-          <span>{mainLabel}</span>
-          <span className="buzzer-subtext">{subLabel}</span>
-        </button>
-      </main>
+      {/* ANSICHT 1: FRAGE WIRD ANGEZEIGT -> BOARD VERSCHWINDET, FRAGE + TIMER-LEISTE + BUZZER ERSCHEINEN */}
+      {isQuestionVisible ? (
+        <main className="player-question-stage">
+          <div className="player-question-card">
+            <div className="player-q-meta">
+              <span>{activeCategory?.title || 'Kategorie'} · {activeQuestion.points} Pkt.</span>
+              {(room.status === 'primary_answer' || room.status === 'steal_open') && (
+                <span style={{ color: barColor }}>⏱ {secondsLeft}s</span>
+              )}
+            </div>
+
+            {/* Farbige Timer-Leiste */}
+            {(room.status === 'primary_answer' || room.status === 'steal_open') && (
+              <div className="timer-bar-track">
+                <div
+                  className="timer-bar-fill"
+                  style={{ width: `${timerProgress}%`, backgroundColor: barColor }}
+                />
+              </div>
+            )}
+
+            <div className="player-q-text">{activeQuestion.question_text}</div>
+          </div>
+
+          <div className="buzzer-area">
+            <button className={buttonClass} onClick={handleStealBuzz} disabled={!canSteal}>
+              <span>{mainLabel}</span>
+              <span className="buzzer-subtext">{subLabel}</span>
+            </button>
+          </div>
+        </main>
+      ) : room.status === 'finished' ? (
+        /* ANSICHT 2: ENDE / SIEGEREHRUNG */
+        <main className="buzzer-area" style={{ flex: 1 }}>
+          <div className="buzzer-button buzzer-won">
+            <span>Platz #{sortedRank}</span>
+            <span className="buzzer-subtext">Endstand: {me.score} Punkte</span>
+          </div>
+        </main>
+      ) : room.status === 'lobby' ? (
+        /* ANSICHT 3: WARTE-LOBBY */
+        <main className="buzzer-area" style={{ flex: 1 }}>
+          <div className="buzzer-button buzzer-locked">
+            <span>Bereit!</span>
+            <span className="buzzer-subtext">Host startet gleich...</span>
+          </div>
+        </main>
+      ) : (
+        /* ANSICHT 4: BOARD IST AKTIV -> SPIELER SEHEN DAS BOARD (NICHT ANKLICKBAR) */
+        <main className="player-board-section">
+          <div className="player-turn-banner">
+            {isMyPrimaryTurn
+              ? '🎯 Du bist dran! Sag dem Host deine Kategorie & Punktzahl.'
+              : `👀 Dran ist: ${activeTurnPlayer?.name || 'Spieler'} (Board ${room.board_number})`}
+          </div>
+
+          <div className="player-board-scroll">
+            <div className="player-jeopardy-grid">
+              {boardCategories.map((cat) => (
+                <div key={cat.id} className="player-board-col">
+                  <div className="player-cat-cell">{cat.title}</div>
+                  {pointRows.map((pts) => {
+                    const q = questions.find((item) => item.category_id === cat.id && item.points === pts);
+                    const isPlayed = !q || playedIds.includes(q.id);
+                    return (
+                      <div key={pts} className={`player-point-cell ${isPlayed ? 'played' : ''}`}>
+                        {!isPlayed ? pts : ''}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </div>
+        </main>
+      )}
 
       <footer className="player-footer-hint">
         {room.status === 'finished' ? (
