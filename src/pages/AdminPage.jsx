@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabaseClient';
-import './AdminPage.css';
+import '../styles/AdminPage.css';
 
 export default function AdminPage() {
   const [categories, setCategories] = useState([]);

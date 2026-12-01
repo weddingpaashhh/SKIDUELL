@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { supabase } from '../lib/supabaseClient';
-import './LobbyPage.css';
+import '../styles/LobbyPage.css';
 
 export default function LobbyPage() {
   const [joinCode, setJoinCode] = useState('');

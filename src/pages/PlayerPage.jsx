@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabaseClient';
-import './PlayerPage.css';
+import '../styles/PlayerPage.css';
 
 export default function PlayerPage() {
   const { code } = useParams();

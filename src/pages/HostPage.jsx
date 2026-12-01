@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { supabase } from '../lib/supabaseClient';
-import './HostPage.css';
+import '../styles/HostPage.css';
 
 export default function HostPage() {
   const { code } = useParams();
