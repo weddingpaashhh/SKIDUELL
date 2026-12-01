@@ -161,7 +161,8 @@ export default function HostPage() {
 
   async function updateSelectedBoardCategories(bNum, newIds) {
     const field = bNum === 1 ? 'board1_category_ids' : 'board2_category_ids';
-    await supabase.from('rooms').update({ [field]: newIds }).eq('id', room.id);
+    const { data } = await supabase.from('rooms').update({ [field]: newIds }).eq('id', room.id).select().single();
+    if (data) setRoom(data);
   }
 
   async function toggleCategoryInBoard(bNum, catId) {
@@ -198,7 +199,7 @@ export default function HostPage() {
   }
 
   // --- SPIEL-LOGIK ---
- async function startGame() {
+  async function startGame() {
     if (!players.length) {
       alert('Es muss mindestens 1 Spieler in der Lobby sein!');
       return;
@@ -217,9 +218,7 @@ export default function HostPage() {
       alert('Fehler beim Spielstart: ' + error.message);
       return;
     }
-    if (data) {
-      setRoom(data);
-    }
+    if (data) setRoom(data);
   }
 
   async function switchBoard(newBoard) {
@@ -234,15 +233,48 @@ export default function HostPage() {
       alert('Fehler beim Board-Wechsel: ' + error.message);
       return;
     }
-    if (data) {
-      setRoom(data);
+    if (data) setRoom(data);
+  }
+
+  async function selectActivePlayer(playerId) {
+    const { data } = await supabase
+      .from('rooms')
+      .update({ active_player_id: playerId })
+      .eq('id', room.id)
+      .select()
+      .single();
+    if (data) setRoom(data);
+  }
+
+  async function removePlayer(playerId) {
+    setPlayers((prev) => prev.filter((p) => p.id !== playerId));
+    await supabase.from('players').delete().eq('id', playerId);
+  }
+
+  async function updatePlayerScore(playerId, delta) {
+    if (!playerId) return;
+    const target = players.find((p) => p.id === playerId);
+    if (!target) return;
+
+    const newScore = target.score + delta;
+    setPlayers((prev) =>
+      prev.map((p) => (p.id === playerId ? { ...p, score: newScore } : p))
+    );
+
+    const { error } = await supabase
+      .from('players')
+      .update({ score: newScore })
+      .eq('id', playerId);
+
+    if (error) {
+      alert('Fehler beim Punkte-Update: ' + error.message);
     }
   }
 
   async function openQuestion(question) {
     setActiveQuestion(question);
     const answerEndsAt = new Date(Date.now() + PRIMARY_DURATION_MS).toISOString();
-    await supabase
+    const { data, error } = await supabase
       .from('rooms')
       .update({
         status: 'primary_answer',
@@ -251,30 +283,41 @@ export default function HostPage() {
         answer_ends_at: answerEndsAt,
         steal_ends_at: null,
       })
-      .eq('id', room.id);
+      .eq('id', room.id)
+      .select()
+      .single();
+
+    if (error) {
+      alert('Fehler beim Öffnen der Frage: ' + error.message);
+      return;
+    }
+    if (data) setRoom(data);
   }
 
   function getNextPlayerId(currentId) {
     if (!players.length) return null;
     const idx = players.findIndex((p) => p.id === currentId);
+    if (idx === -1) return players[0].id;
     return players[(idx + 1) % players.length].id;
   }
 
   async function handlePrimaryCorrect() {
     if (!activeQuestion) return;
     playSound('correct', soundEnabled);
-    await updatePlayerScore(room.active_player_id, activeQuestion.points);
-    await finishQuestion(getNextPlayerId(room.active_player_id));
+    const targetId = room.active_player_id || players[0]?.id;
+    await updatePlayerScore(targetId, activeQuestion.points);
+    await finishQuestion(getNextPlayerId(targetId));
   }
 
   async function handlePrimaryWrong() {
     if (!activeQuestion) return;
     playSound('wrong', soundEnabled);
+    const targetId = room.active_player_id || players[0]?.id;
     const penalty = Math.floor(activeQuestion.points / 2);
-    await updatePlayerScore(room.active_player_id, -penalty);
+    await updatePlayerScore(targetId, -penalty);
 
     const stealEndsAt = new Date(Date.now() + STEAL_DURATION_MS).toISOString();
-    await supabase
+    const { data, error } = await supabase
       .from('rooms')
       .update({
         status: 'steal_open',
@@ -282,13 +325,27 @@ export default function HostPage() {
         steal_ends_at: stealEndsAt,
         buzzed_player_id: null,
       })
-      .eq('id', room.id);
+      .eq('id', room.id)
+      .select()
+      .single();
+
+    if (error) {
+      alert('Fehler beim Öffnen des Steals: ' + error.message);
+      return;
+    }
+    if (data) setRoom(data);
   }
 
   async function handleStealTimeout() {
     if (room?.status !== 'steal_open') return;
     playSound('wrong', soundEnabled);
-    await supabase.from('rooms').update({ status: 'reveal', steal_ends_at: null }).eq('id', room.id);
+    const { data } = await supabase
+      .from('rooms')
+      .update({ status: 'reveal', steal_ends_at: null })
+      .eq('id', room.id)
+      .select()
+      .single();
+    if (data) setRoom(data);
   }
 
   async function handleStealCorrect() {
@@ -298,9 +355,16 @@ export default function HostPage() {
 
     const stealer = players.find((p) => p.id === room.buzzed_player_id);
     if (stealer?.profile_id) {
-      const { data: prof } = await supabase.from('profiles').select('steals_won').eq('id', stealer.profile_id).single();
+      const { data: prof } = await supabase
+        .from('profiles')
+        .select('steals_won')
+        .eq('id', stealer.profile_id)
+        .single();
       if (prof) {
-        await supabase.from('profiles').update({ steals_won: (prof.steals_won || 0) + 1 }).eq('id', stealer.profile_id);
+        await supabase
+          .from('profiles')
+          .update({ steals_won: (prof.steals_won || 0) + 1 })
+          .eq('id', stealer.profile_id);
       }
     }
 
@@ -317,12 +381,13 @@ export default function HostPage() {
 
   async function finishQuestion(nextPlayerId) {
     const currentPlayed = room.played_question_ids || [];
-    const updatedPlayed = activeQuestion && !currentPlayed.includes(activeQuestion.id)
-      ? [...currentPlayed, activeQuestion.id]
-      : currentPlayed;
+    const updatedPlayed =
+      activeQuestion && !currentPlayed.includes(activeQuestion.id)
+        ? [...currentPlayed, activeQuestion.id]
+        : currentPlayed;
 
     setActiveQuestion(null);
-    await supabase
+    const { data, error } = await supabase
       .from('rooms')
       .update({
         status: 'board',
@@ -333,12 +398,26 @@ export default function HostPage() {
         active_player_id: nextPlayerId || room.active_player_id,
         played_question_ids: updatedPlayed,
       })
-      .eq('id', room.id);
+      .eq('id', room.id)
+      .select()
+      .single();
+
+    if (error) {
+      alert('Fehler beim Abschließen der Frage: ' + error.message);
+      return;
+    }
+    if (data) setRoom(data);
   }
 
   async function endGameAndSaveStats() {
     playSound('win', soundEnabled);
-    await supabase.from('rooms').update({ status: 'finished' }).eq('id', room.id);
+    const { data } = await supabase
+      .from('rooms')
+      .update({ status: 'finished' })
+      .eq('id', room.id)
+      .select()
+      .single();
+    if (data) setRoom(data);
 
     if (statsSaved || players.length === 0) return;
     setStatsSaved(true);
@@ -419,7 +498,6 @@ export default function HostPage() {
   const editorPointOptions = editorBoard === 1 ? [100, 200, 300, 400, 500] : [200, 400, 600, 800, 1000];
   const sortedLeaderboard = [...players].sort((a, b) => b.score - a.score);
 
-  // Farbe der Timer-Leiste (Grün -> Gelb -> Rot)
   const barColor = timerProgress > 50 ? '#22c55e' : timerProgress > 25 ? '#f59e0b' : '#ef4444';
 
   return (
@@ -751,7 +829,7 @@ export default function HostPage() {
         ))}
       </footer>
 
-      {/* Fragen-Modal für den Host (inkl. Timer-Leiste & sofort sichtbarer Lösung) */}
+      {/* Fragen-Modal für den Host */}
       {activeQuestion && (
         <div className="question-overlay">
           <div className="question-modal">
@@ -762,7 +840,6 @@ export default function HostPage() {
               )}
             </div>
 
-            {/* Farbige Timer-Leiste */}
             {(room.status === 'primary_answer' || room.status === 'steal_open') && (
               <div className="timer-bar-track">
                 <div
@@ -774,7 +851,6 @@ export default function HostPage() {
 
             <div className="modal-question-text">{activeQuestion.question_text}</div>
 
-            {/* Lösung direkt für den Host sichtbar */}
             <div className="modal-answer-box">
               Lösung (nur für dich sichtbar): {activeQuestion.answer_text}
             </div>
