@@ -198,28 +198,45 @@ export default function HostPage() {
   }
 
   // --- SPIEL-LOGIK ---
-  async function startGame() {
-    const firstPlayerId = players[0]?.id || null;
+ async function startGame() {
+    if (!players.length) {
+      alert('Es muss mindestens 1 Spieler in der Lobby sein!');
+      return;
+    }
+    const firstPlayerId = players[0].id;
     setActiveTab('game');
-    await supabase.from('rooms').update({ status: 'board', active_player_id: firstPlayerId }).eq('id', room.id);
+
+    const { data, error } = await supabase
+      .from('rooms')
+      .update({ status: 'board', active_player_id: firstPlayerId })
+      .eq('id', room.id)
+      .select()
+      .single();
+
+    if (error) {
+      alert('Fehler beim Spielstart: ' + error.message);
+      return;
+    }
+    if (data) {
+      setRoom(data);
+    }
   }
 
   async function switchBoard(newBoard) {
-    await supabase.from('rooms').update({ board_number: newBoard, status: 'board' }).eq('id', room.id);
-  }
+    const { data, error } = await supabase
+      .from('rooms')
+      .update({ board_number: newBoard, status: 'board' })
+      .eq('id', room.id)
+      .select()
+      .single();
 
-  async function selectActivePlayer(playerId) {
-    await supabase.from('rooms').update({ active_player_id: playerId }).eq('id', room.id);
-  }
-
-  async function removePlayer(playerId) {
-    await supabase.from('players').delete().eq('id', playerId);
-  }
-
-  async function updatePlayerScore(playerId, delta) {
-    const target = players.find((p) => p.id === playerId);
-    if (!target) return;
-    await supabase.from('players').update({ score: target.score + delta }).eq('id', playerId);
+    if (error) {
+      alert('Fehler beim Board-Wechsel: ' + error.message);
+      return;
+    }
+    if (data) {
+      setRoom(data);
+    }
   }
 
   async function openQuestion(question) {
