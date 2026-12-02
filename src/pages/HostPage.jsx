@@ -38,6 +38,8 @@ export default function HostPage() {
   const [points, setPoints] = useState(100);
   const [questionText, setQuestionText] = useState('');
   const [answerText, setAnswerText] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
+  const [uploadingImage, setUploadingImage] = useState(false);
 
   useEffect(() => {
     fetchAll();
@@ -198,7 +200,6 @@ export default function HostPage() {
     const teamNums = [...new Set(playerList.map((p) => p.team_number || 1))].sort((a, b) => a - b);
     return teamNums.map((num) => {
       const members = playerList.filter((p) => (p.team_number || 1) === num);
-      // Team-Score ist der Score des ersten Teammitglieds (alle Mitglieder halten denselben Team-Score)
       const score = members[0]?.score ?? 0;
       return { teamNumber: num, members, score };
     });
@@ -258,7 +259,6 @@ export default function HostPage() {
       return;
     }
 
-    // Im Team-Modus alle Start-Scores pro Team auf 0 synchronisieren
     if (room.is_team_mode) {
       await supabase.from('players').update({ score: 0 }).eq('room_id', room.id);
     }
@@ -431,8 +431,16 @@ export default function HostPage() {
       : freshPlayers.filter((p) => p.id !== room.active_player_id);
 
     if (eligibleStealers.length === 0) {
-      const next = await getNextTurnFromDb();
-      await finishQuestion(next.nextPlayerId, next.nextTeam);
+      const { data } = await supabase
+        .from('rooms')
+        .update({ status: 'reveal', answer_ends_at: null, steal_ends_at: null })
+        .eq('id', room.id)
+        .select()
+        .single();
+      if (data) {
+        lastStatusRef.current = data.status;
+        setRoom(data);
+      }
       return;
     }
 
@@ -504,7 +512,6 @@ export default function HostPage() {
 
     await updateTurnPoints(room.buzzed_player_id, failedTeam, -penalty);
 
-    // Im Team-Modus alle Mitglieder des gescheiterten Teams sperren, sonst nur den Spieler
     const freshPlayers = await fetchPlayers(room.id);
     const newlyBlockedIds = room.is_team_mode
       ? freshPlayers.filter((p) => (p.team_number || 1) === failedTeam).map((p) => p.id)
@@ -536,8 +543,23 @@ export default function HostPage() {
         setRoom(data);
       }
     } else {
-      const next = await getNextTurnFromDb();
-      await finishQuestion(next.nextPlayerId, next.nextTeam);
+      // Niemand mehr übrig -> Lösung grün einblenden!
+      const { data } = await supabase
+        .from('rooms')
+        .update({
+          status: 'reveal',
+          buzzed_player_id: null,
+          buzzed_team: null,
+          steal_ends_at: null,
+          steal_attempted_ids: updatedAttempts,
+        })
+        .eq('id', room.id)
+        .select()
+        .single();
+      if (data) {
+        lastStatusRef.current = data.status;
+        setRoom(data);
+      }
     }
   }
 
@@ -631,6 +653,29 @@ export default function HostPage() {
     fetchQuestionsAndCategories();
   }
 
+  async function handleQuestionImageUpload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploadingImage(true);
+    const fileExt = file.name.split('.').pop();
+    const filePath = `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${fileExt}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from('question-images')
+      .upload(filePath, file, { upsert: true });
+
+    if (uploadError) {
+      setUploadingImage(false);
+      alert('Fehler beim Bild-Upload: ' + uploadError.message);
+      return;
+    }
+
+    const { data } = supabase.storage.from('question-images').getPublicUrl(filePath);
+    setImageUrl(data.publicUrl);
+    setUploadingImage(false);
+  }
+
   async function handleAddQuestion(e) {
     e.preventDefault();
     if (!selectedCatId || !questionText.trim() || !answerText.trim()) return;
@@ -639,9 +684,11 @@ export default function HostPage() {
       points: Number(points),
       question_text: questionText.trim(),
       answer_text: answerText.trim(),
+      image_url: imageUrl.trim() || null,
     });
     setQuestionText('');
     setAnswerText('');
+    setImageUrl('');
     fetchQuestionsAndCategories();
   }
 
@@ -860,6 +907,39 @@ export default function HostPage() {
                 value={questionText}
                 onChange={(e) => setQuestionText(e.target.value)}
               />
+
+              {/* Bild hochladen oder URL einfügen */}
+              <div className="editor-image-upload-row">
+                <label className="editor-upload-label">
+                  {uploadingImage ? 'Lädt hoch...' : '🖼️ Bild hochladen'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleQuestionImageUpload}
+                    disabled={uploadingImage}
+                    style={{ display: 'none' }}
+                  />
+                </label>
+                <input
+                  placeholder="...oder Bild-URL einfügen (optional)"
+                  value={imageUrl}
+                  onChange={(e) => setImageUrl(e.target.value)}
+                  style={{ flex: 1, minWidth: '180px' }}
+                />
+                {imageUrl && (
+                  <>
+                    <img src={imageUrl} alt="Vorschau" className="editor-thumb-preview" />
+                    <button
+                      type="button"
+                      className="btn-delete-small"
+                      onClick={() => setImageUrl('')}
+                    >
+                      ✕
+                    </button>
+                  </>
+                )}
+              </div>
+
               <input
                 placeholder="Richtige Antwort (nur für dich als Host sichtbar)"
                 value={answerText}
@@ -891,6 +971,14 @@ export default function HostPage() {
                         </button>
                       </div>
                       <p>{q.question_text}</p>
+                      {q.image_url && (
+                        <img
+                          src={q.image_url}
+                          alt=""
+                          className="editor-thumb-preview"
+                          style={{ marginTop: '4px' }}
+                        />
+                      )}
                       <p style={{ color: '#94a3b8', fontSize: '0.85rem' }}>Antwort: {q.answer_text}</p>
                     </div>
                   ))}
@@ -938,7 +1026,6 @@ export default function HostPage() {
         <div className="host-lobby-box">
           <h2>Lobby bereit – Code: <span style={{ color: '#38bdf8' }}>{room.code}</span></h2>
 
-          {/* Modus-Umschalter: Solo vs. Teams */}
           <div className="host-controls">
             <button
               className={!room.is_team_mode ? 'btn-primary' : 'btn-secondary'}
@@ -1014,8 +1101,23 @@ export default function HostPage() {
           </div>
         </div>
       ) : (
-        /* AKTIVES 6x5 JEOPARDY BOARD */
+        /* AKTIVES 6x5 JEOPARDY BOARD MIT TURN-PILLE OBEN RECHTS */
         <div className="board-wrapper">
+          <div className="board-top-turn-row">
+            <div className="schmobbin-turn-pill">
+              <span className="schmobbin-turn-star">★</span>
+              {activePlayer?.avatar_url ? (
+                <img src={activePlayer.avatar_url} alt="" className="schmobbin-turn-avatar" />
+              ) : (
+                <span className="schmobbin-turn-avatar">
+                  {(activePlayer?.name || 'S').charAt(0).toUpperCase()}
+                </span>
+              )}
+              <span>{currentTurnLabel}'S TURN</span>
+              <span className="schmobbin-turn-star">★</span>
+            </div>
+          </div>
+
           <div className="jeopardy-grid">
             {boardCategories.map((cat) => (
               <div key={cat.id} className="board-column">
@@ -1041,80 +1143,78 @@ export default function HostPage() {
         </div>
       )}
 
-      {/* Scoreboard unten: im Team-Modus nach Teams gruppiert, im Solo-Modus alle Spieler mit leuchtendem Kasten */}
+      {/* Scoreboard unten: Cam-Kästen mit Profilbild, dickem Highlight-Rahmen & roter NAME: PUNKTE Pille */}
       <footer className="scoreboard-bar">
-     {room.is_team_mode
-       ? activeTeams.map((team) => {
-           const isTurn = team.teamNumber === room.active_team;
-           const leadAvatar = team.members.find((m) => m.avatar_url)?.avatar_url;
-           return (
-             <div
-               key={team.teamNumber}
-               className={`player-score-card cam-style ${isTurn ? 'active-turn' : ''}`}
-               onClick={() => selectActiveTurn(team.members[0]?.id, team.teamNumber)}
-             >
-               {isTurn && <div className="cam-turn-indicator">🎯 AM ZUG</div>}
-               {leadAvatar ? (
-                 <img src={leadAvatar} alt="" className="cam-bg-avatar" />
-               ) : (
-                 <div className="cam-bg-fallback">T{team.teamNumber}</div>
-               )}
-               <div className="cam-gradient-overlay" />
+        {room.is_team_mode
+          ? activeTeams.map((team) => {
+              const isTurn = team.teamNumber === room.active_team;
+              const leadAvatar = team.members.find((m) => m.avatar_url)?.avatar_url;
+              return (
+                <div
+                  key={team.teamNumber}
+                  className={`player-score-card cam-style ${isTurn ? 'active-turn' : ''}`}
+                  onClick={() => selectActiveTurn(team.members[0]?.id, team.teamNumber)}
+                >
+                  {isTurn && <div className="cam-turn-indicator">🎯 AM ZUG</div>}
+                  {leadAvatar ? (
+                    <img src={leadAvatar} alt="" className="cam-bg-avatar" />
+                  ) : (
+                    <div className="cam-bg-fallback">T{team.teamNumber}</div>
+                  )}
+                  <div className="cam-gradient-overlay" />
 
-               <div className="cam-mini-controls" onClick={(e) => e.stopPropagation()}>
-                 <button className="score-mini-btn" onClick={() => updateTurnPoints(null, team.teamNumber, -50)}>-50</button>
-                 <button className="score-mini-btn" onClick={() => updateTurnPoints(null, team.teamNumber, 50)}>+50</button>
-               </div>
+                  <div className="cam-mini-controls" onClick={(e) => e.stopPropagation()}>
+                    <button className="score-mini-btn" onClick={() => updateTurnPoints(null, team.teamNumber, -50)}>-50</button>
+                    <button className="score-mini-btn" onClick={() => updateTurnPoints(null, team.teamNumber, 50)}>+50</button>
+                  </div>
 
-               <div className="cam-name-pill">
-                 TEAM {team.teamNumber} ({team.members.map((m) => m.name).join(' & ')}): {team.score}
-               </div>
-             </div>
-           );
-         })
-       : players.map((p) => {
-           const isTurn = p.id === room.active_player_id;
-           return (
-             <div
-               key={p.id}
-               className={`player-score-card cam-style ${isTurn ? 'active-turn' : ''}`}
-               onClick={() => selectActiveTurn(p.id, p.team_number || 1)}
-             >
-               {isTurn && <div className="cam-turn-indicator">🎯 AM ZUG</div>}
-               {p.avatar_url ? (
-                 <img src={p.avatar_url} alt={p.name} className="cam-bg-avatar" />
-               ) : (
-                 <div className="cam-bg-fallback">{p.name.charAt(0).toUpperCase()}</div>
-               )}
-               <div className="cam-gradient-overlay" />
+                  <div className="cam-name-pill">
+                    TEAM {team.teamNumber} ({team.members.map((m) => m.name).join(' & ')}): {team.score}
+                  </div>
+                </div>
+              );
+            })
+          : players.map((p) => {
+              const isTurn = p.id === room.active_player_id;
+              return (
+                <div
+                  key={p.id}
+                  className={`player-score-card cam-style ${isTurn ? 'active-turn' : ''}`}
+                  onClick={() => selectActiveTurn(p.id, p.team_number || 1)}
+                >
+                  {isTurn && <div className="cam-turn-indicator">🎯 AM ZUG</div>}
+                  {p.avatar_url ? (
+                    <img src={p.avatar_url} alt={p.name} className="cam-bg-avatar" />
+                  ) : (
+                    <div className="cam-bg-fallback">{p.name.charAt(0).toUpperCase()}</div>
+                  )}
+                  <div className="cam-gradient-overlay" />
 
-               <div className="cam-mini-controls" onClick={(e) => e.stopPropagation()}>
-                 <button className="score-mini-btn" onClick={() => updateTurnPoints(p.id, 1, -50)}>-50</button>
-                 <button className="score-mini-btn" onClick={() => updateTurnPoints(p.id, 1, 50)}>+50</button>
-               </div>
+                  <div className="cam-mini-controls" onClick={(e) => e.stopPropagation()}>
+                    <button className="score-mini-btn" onClick={() => updateTurnPoints(p.id, 1, -50)}>-50</button>
+                    <button className="score-mini-btn" onClick={() => updateTurnPoints(p.id, 1, 50)}>+50</button>
+                  </div>
 
-               <div className="cam-name-pill">
-                 {p.name}: {p.score}
-               </div>
-             </div>
-           );
-         })}
-   </footer>
+                  <div className="cam-name-pill">
+                    {p.name}: {p.score}
+                  </div>
+                </div>
+              );
+            })}
+      </footer>
 
-      {/* Fragen-Modal für den Host */}
+      {/* Schmobbin Fragen-Modal für den Host (inkl. grüner Lösungs-Pille bei Nicht-Lösen) */}
       {activeQuestion && (
         <div className="question-overlay">
-          <div className="question-modal">
-            {/* IMMER sichtbar über der Frage: Wer gerade dran ist */}
-            <div className="question-turn-header">
-              🎯 Dran ist: {currentTurnLabel}
-            </div>
-
-            <div className="modal-meta">
-              <span>{activeQuestion.points} PUNKTE</span>
+          <div className="schmobbin-question-card">
+            <div className="schmobbin-q-topbar">
+              <span className="schmobbin-cat-tag">
+                # {categories.find((c) => c.id === activeQuestion.category_id)?.title || 'KATEGORIE'}
+              </span>
               {(room.status === 'primary_answer' || room.status === 'steal_open') && (
                 <span style={{ color: barColor, fontWeight: 900 }}>⏱ {secondsLeft}s</span>
               )}
+              <span className="schmobbin-pts-tag">{activeQuestion.points} PTS ⚡</span>
             </div>
 
             {(room.status === 'primary_answer' || room.status === 'steal_open') && (
@@ -1126,63 +1226,16 @@ export default function HostPage() {
               </div>
             )}
 
-            <div className="modal-question-text">{activeQuestion.question_text}</div>
-
-            <div className="modal-answer-box">
-              Lösung (nur für dich sichtbar): {activeQuestion.answer_text}
-            </div>
-
-            {room.status === 'primary_answer' && (
-              <div className="modal-actions">
-                <button className="btn-correct" onClick={handlePrimaryCorrect}>
-                  Richtig (+{activeQuestion.points})
-                </button>
-                <button className="btn-wrong" onClick={handlePrimaryWrong}>
-                  Falsch (-{Math.floor(activeQuestion.points / 2)} & Steal öffnen)
-                </button>
-              </div>
+            {activeQuestion.image_url && (
+              <img src={activeQuestion.image_url} alt="Fragenbild" className="modal-question-image" />
             )}
 
-            {room.status === 'steal_open' && (
-              <>
-                <div className="modal-status-banner status-steal">
-                  STEAL OFFEN! Verbleibende {room.is_team_mode ? 'Teams' : 'Spieler'} dürfen buzzern! ({secondsLeft}s)
-                </div>
-                <div className="modal-actions">
-                  <button
-                    className="btn-secondary"
-                    onClick={async () => {
-                      const next = await getNextTurnFromDb();
-                      await finishQuestion(next.nextPlayerId, next.nextTeam);
-                    }}
-                  >
-                    Abbrechen / Niemand weiß es
-                  </button>
-                </div>
-              </>
-            )}
+            <div className="schmobbin-q-body">{activeQuestion.question_text}</div>
 
-            {room.status === 'steal_buzzed' && (
+            {/* Grün umrandete Lösungs-Pille für ALLE, wenn niemand die Frage wusste */}
+            {room.status === 'reveal' ? (
               <>
-                <div className="modal-status-banner status-buzzed">
-                  🚨 {buzzedLabel} hat gestealt!
-                </div>
-                <div className="modal-actions">
-                  <button className="btn-correct" onClick={handleStealCorrect}>
-                    Steal Richtig (+{activeQuestion.points})
-                  </button>
-                  <button className="btn-wrong" onClick={handleStealWrong}>
-                    Steal Falsch (-{Math.floor(activeQuestion.points / 2)})
-                  </button>
-                </div>
-              </>
-            )}
-
-            {room.status === 'reveal' && (
-              <>
-                <div className="modal-status-banner status-steal">
-                  Zeit abgelaufen! Niemand hat gebuzzert.
-                </div>
+                <div className="schmobbin-reveal-pill">{activeQuestion.answer_text}</div>
                 <div className="modal-actions">
                   <button
                     className="btn-primary"
@@ -1191,9 +1244,80 @@ export default function HostPage() {
                       await finishQuestion(next.nextPlayerId, next.nextTeam);
                     }}
                   >
-                    Zurück zum Board
+                    Weiter zum Board →
                   </button>
                 </div>
+              </>
+            ) : (
+              <>
+                <div style={{ fontSize: '0.82rem', color: '#93c5fd', opacity: 0.85 }}>
+                  (Host-Info – Lösung: {activeQuestion.answer_text})
+                </div>
+
+                {room.status === 'primary_answer' && (
+                  <>
+                    <div className="schmobbin-answering-pill">
+                      {activePlayer?.avatar_url && (
+                        <img src={activePlayer.avatar_url} alt="" className="schmobbin-turn-avatar" />
+                      )}
+                      <span>{currentTurnLabel} IS ANSWERING</span>
+                    </div>
+                    <div className="modal-actions">
+                      <button className="btn-correct" onClick={handlePrimaryCorrect}>
+                        Richtig (+{activeQuestion.points})
+                      </button>
+                      <button className="btn-wrong" onClick={handlePrimaryWrong}>
+                        Falsch (-{Math.floor(activeQuestion.points / 2)} & Steal)
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                {room.status === 'steal_open' && (
+                  <>
+                    <div className="modal-status-banner status-steal">
+                      STEAL OFFEN! Verbleibende {room.is_team_mode ? 'Teams' : 'Spieler'} dürfen buzzern! ({secondsLeft}s)
+                    </div>
+                    <div className="modal-actions">
+                      <button
+                        className="btn-secondary"
+                        onClick={async () => {
+                          const { data } = await supabase
+                            .from('rooms')
+                            .update({ status: 'reveal', steal_ends_at: null })
+                            .eq('id', room.id)
+                            .select()
+                            .single();
+                          if (data) {
+                            lastStatusRef.current = data.status;
+                            setRoom(data);
+                          }
+                        }}
+                      >
+                        Auflösen (Niemand weiß es)
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                {room.status === 'steal_buzzed' && (
+                  <>
+                    <div className="schmobbin-answering-pill" style={{ borderColor: '#22c55e' }}>
+                      {buzzedPlayer?.avatar_url && (
+                        <img src={buzzedPlayer.avatar_url} alt="" className="schmobbin-turn-avatar" />
+                      )}
+                      <span>🚨 {buzzedLabel} IS STEALING</span>
+                    </div>
+                    <div className="modal-actions">
+                      <button className="btn-correct" onClick={handleStealCorrect}>
+                        Steal Richtig (+{activeQuestion.points})
+                      </button>
+                      <button className="btn-wrong" onClick={handleStealWrong}>
+                        Steal Falsch (-{Math.floor(activeQuestion.points / 2)})
+                      </button>
+                    </div>
+                  </>
+                )}
               </>
             )}
           </div>
