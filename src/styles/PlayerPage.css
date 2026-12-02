@@ -4,7 +4,7 @@
   flex-direction: column;
   justify-content: space-between;
   padding: 14px;
-  max-width: 760px;
+  max-width: 780px;
   margin: 0 auto;
   gap: 14px;
   animation: slide-up-fade 0.4s ease-out;
@@ -14,11 +14,11 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: var(--bg-card);
+  background: rgba(15, 23, 42, 0.8);
   backdrop-filter: blur(14px);
   padding: 12px 16px;
   border-radius: 16px;
-  border: 1px solid var(--border-glass);
+  border: 1px solid rgba(148, 163, 184, 0.2);
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
 }
 
@@ -33,7 +33,7 @@
   height: 44px;
   border-radius: 50%;
   object-fit: cover;
-  border: 2px solid var(--accent-cyan);
+  border: 2px solid #38bdf8;
   background-color: #0f172a;
 }
 
@@ -57,23 +57,53 @@
   color: #f43f5e;
 }
 
-/* Schreibgeschütztes Board auf dem Spieler-Handy */
+/* Turn-Pille oben rechts über dem Board */
+.board-top-turn-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 6px;
+}
+
+.schmobbin-turn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: linear-gradient(90deg, #991b1b 0%, #3b0764 48%, #1d4ed8 100%);
+  border: 1.5px solid rgba(96, 165, 250, 0.55);
+  border-radius: 999px;
+  padding: 5px 14px;
+  color: #ffffff;
+  font-weight: 900;
+  font-size: 0.8rem;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  box-shadow: 0 0 18px rgba(59, 130, 246, 0.45), 0 0 14px rgba(225, 29, 72, 0.35);
+}
+
+.schmobbin-turn-star {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 0.8rem;
+}
+
+.schmobbin-turn-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1.5px solid #fff;
+  background: #0f172a;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+}
+
+/* Schreibgeschütztes Schmobbin-Board auf dem Spieler-Handy */
 .player-board-section {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-}
-
-.player-turn-banner {
-  background: rgba(15, 23, 42, 0.85);
-  border: 1px solid var(--accent-cyan);
-  border-radius: 12px;
-  padding: 10px 14px;
-  text-align: center;
-  font-weight: 800;
-  font-size: 0.95rem;
-  color: #e0f2fe;
+  gap: 8px;
 }
 
 .player-board-scroll {
@@ -83,7 +113,7 @@
 
 .player-jeopardy-grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(96px, 1fr));
+  grid-template-columns: repeat(6, minmax(98px, 1fr));
   gap: 7px;
 }
 
@@ -94,12 +124,12 @@
 }
 
 .player-cat-cell {
-  background: linear-gradient(180deg, #1e3a8a 0%, #172554 100%);
-  border: 1.5px solid #60a5fa;
+  background: linear-gradient(180deg, #b91c3b 0%, #7f1229 100%);
+  border: 1.5px solid rgba(251, 113, 133, 0.55);
   border-radius: 10px;
   padding: 8px 4px;
   text-align: center;
-  font-weight: 800;
+  font-weight: 900;
   font-size: 0.72rem;
   min-height: 52px;
   display: flex;
@@ -107,63 +137,90 @@
   justify-content: center;
   text-transform: uppercase;
   line-height: 1.15;
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(225, 29, 72, 0.35);
 }
 
 .player-point-cell {
-  background: linear-gradient(145deg, #2563eb, #1d4ed8);
-  color: var(--accent-gold);
-  border: 1.5px solid rgba(96, 165, 250, 0.4);
+  background: linear-gradient(180deg, #255899 0%, #173b6c 100%);
+  border: 1.5px solid rgba(96, 165, 250, 0.45);
   border-radius: 10px;
   min-height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: 900;
-  font-size: 1.05rem;
+  font-style: italic;
+  font-size: 1.08rem;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4);
 }
 
 .player-point-cell.played {
-  background: rgba(15, 23, 42, 0.45);
-  border-color: rgba(30, 41, 59, 0.6);
-  color: transparent;
+  background: linear-gradient(180deg, #1d222b 0%, #151921 100%);
+  border: 1.5px solid rgba(51, 65, 85, 0.45);
+  color: #4b5563;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.5);
 }
 
-/* Aktive Frage + Farbige Timer-Leiste auf dem Spieler-Screen */
+/* Schmobbin Fragen-Karte auf dem Handy */
 .player-question-stage {
   flex: 1;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px;
   animation: slide-up-fade 0.3s ease-out;
 }
 
-.player-question-card {
-  background: linear-gradient(160deg, #1e293b 0%, #0f172a 100%);
-  border: 2px solid var(--accent-cyan);
+.schmobbin-question-card {
+  width: 100%;
+  background: radial-gradient(circle at 50% 0%, #1d4ed8 0%, #0f2954 65%, #091936 100%);
+  border: 2px solid #38bdf8;
   border-radius: 20px;
-  padding: 22px 18px;
-  text-align: center;
+  padding: 18px 16px;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  box-shadow: 0 14px 35px rgba(0, 0, 0, 0.55), 0 0 25px rgba(56, 189, 248, 0.2);
+  text-align: center;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75), 0 0 26px rgba(56, 189, 248, 0.28);
 }
 
-.player-q-meta {
+.schmobbin-q-topbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 0.85rem;
+  gap: 8px;
+}
+
+.schmobbin-cat-tag {
+  background: rgba(9, 16, 32, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: #e2e8f0;
+  padding: 5px 11px;
+  border-radius: 9px;
+  font-size: 0.75rem;
   font-weight: 900;
-  color: var(--accent-gold);
-  letter-spacing: 1px;
+  letter-spacing: 0.8px;
   text-transform: uppercase;
+}
+
+.schmobbin-pts-tag {
+  background: rgba(9, 16, 32, 0.85);
+  border: 1.5px solid #fbbf24;
+  color: #ffffff;
+  padding: 5px 11px;
+  border-radius: 9px;
+  font-size: 0.78rem;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.6px;
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.25);
 }
 
 .timer-bar-track {
   width: 100%;
-  height: 12px;
+  height: 10px;
   background-color: rgba(2, 6, 23, 0.85);
   border-radius: 999px;
   overflow: hidden;
@@ -176,27 +233,77 @@
   transition: width 0.12s linear, background-color 0.3s ease;
 }
 
-.player-q-text {
-  font-size: clamp(1.25rem, 4vw, 1.75rem);
-  font-weight: 900;
-  line-height: 1.35;
-  color: #f8fafc;
+.player-q-image {
+  max-width: 100%;
+  max-height: 200px;
+  width: auto;
+  border-radius: 12px;
+  border: 1.5px solid #38bdf8;
+  object-fit: contain;
+  margin: 0 auto;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
 }
 
-/* Kompakterer Buzzer unter der Frage */
+.schmobbin-q-body {
+  font-size: clamp(1.15rem, 3.8vw, 1.55rem);
+  font-weight: 900;
+  text-transform: uppercase;
+  line-height: 1.35;
+  color: #ffffff;
+  letter-spacing: 0.4px;
+  padding: 4px 2px;
+}
+
+.schmobbin-answering-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: center;
+  background: rgba(67, 56, 202, 0.45);
+  border: 1.5px solid rgba(129, 140, 248, 0.65);
+  color: #ffffff;
+  padding: 6px 16px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  box-shadow: 0 0 18px rgba(99, 102, 241, 0.35);
+}
+
+/* Grün umrandete Lösungs-Pille auf dem Handy */
+.schmobbin-reveal-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  background: linear-gradient(180deg, #065f46 0%, #064e3b 100%);
+  border: 2.5px solid #34d399;
+  color: #ffffff;
+  padding: 10px 24px;
+  border-radius: 16px;
+  font-size: clamp(1.1rem, 3.4vw, 1.45rem);
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  box-shadow: 0 0 24px rgba(16, 185, 129, 0.55), inset 0 1px 0 rgba(167, 243, 208, 0.4);
+  animation: pop-in 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* Buzzer unter der Frage */
 .buzzer-area {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 6px 0;
+  padding: 4px 0;
 }
 
 .buzzer-button {
-  width: min(60vw, 220px);
-  height: min(60vw, 220px);
+  width: min(56vw, 205px);
+  height: min(56vw, 205px);
   border-radius: 50%;
-  font-size: 1.5rem;
+  font-size: 1.4rem;
   font-weight: 900;
   text-transform: uppercase;
   letter-spacing: 1.5px;
@@ -206,7 +313,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 16px;
+  padding: 14px;
   transition: transform 0.1s ease, box-shadow 0.2s ease;
 }
 
@@ -241,7 +348,7 @@
 }
 
 .buzzer-subtext {
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 700;
   letter-spacing: 0;
   text-transform: none;
@@ -253,123 +360,13 @@
   100% { transform: scale(1); box-shadow: 0 8px 0 #14532d, 0 0 0 0 rgba(34, 197, 94, 0); }
 }
 
-.player-footer-hint {
-  text-align: center;
-  color: #94a3b8;
-  font-size: 0.8rem;
+@keyframes pop-in {
+  0% { transform: scale(0.75); opacity: 0; }
+  80% { transform: scale(1.06); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
 }
 
-/* Live-Scoreboard unten für alle Spieler */
-.player-scoreboard-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-  gap: 8px;
-}
-
-.player-mini-card {
-  background: var(--bg-card);
-  backdrop-filter: blur(12px);
-  border: 1.5px solid var(--border-glass);
-  border-radius: 12px;
-  padding: 8px 10px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  text-align: center;
-}
-
-.player-mini-card.active-turn {
-  border-color: var(--accent-gold);
-  box-shadow: 0 0 14px rgba(251, 191, 36, 0.25);
-}
-
-.player-mini-top {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-}
-
-.player-mini-avatar {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  object-fit: cover;
-  background-color: #0f172a;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.75rem;
-  font-weight: 900;
-  color: var(--accent-cyan);
-  flex-shrink: 0;
-}
-
-.player-mini-name {
-  font-size: 0.82rem;
-  font-weight: 800;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.player-mini-score {
-  font-size: 1.05rem;
-  font-weight: 900;
-  color: #34d399;
-}
-
-.player-mini-score.negative {
-  color: #f43f5e;
-}
-
-.player-mini-card.active-turn {
-  border: 2px solid var(--accent-gold);
-  background: linear-gradient(180deg, rgba(251, 191, 36, 0.22), rgba(15, 23, 42, 0.92));
-  box-shadow: 0 0 18px rgba(251, 191, 36, 0.4);
-  transform: translateY(-3px);
-}
-
-.player-q-turn-banner {
-  background: rgba(251, 191, 36, 0.16);
-  border: 1px solid var(--accent-gold);
-  color: var(--accent-gold);
-  padding: 5px 12px;
-  border-radius: 999px;
-  font-size: 0.85rem;
-  font-weight: 900;
-  align-self: center;
-}
-
-/* =========================================================
-   SCHMOBBIN SHOW-DESIGN FÜR DIE SPIELER-HANDYS
-   ========================================================= */
-
-.player-cat-cell {
-  background: linear-gradient(180deg, #b91c3b 0%, #7f1229 100%) !important;
-  border: 1.5px solid rgba(251, 113, 133, 0.55) !important;
-  border-radius: 10px !important;
-  color: #ffffff !important;
-  box-shadow: 0 0 14px rgba(225, 29, 72, 0.35) !important;
-}
-
-.player-point-cell {
-  background: linear-gradient(180deg, #255899 0%, #173b6c 100%) !important;
-  border: 1.5px solid rgba(96, 165, 250, 0.45) !important;
-  border-radius: 10px !important;
-  color: #ffffff !important;
-  font-style: italic !important;
-  font-weight: 900 !important;
-}
-
-.player-point-cell.played {
-  background: linear-gradient(180deg, #1d222b 0%, #151921 100%) !important;
-  border: 1.5px solid rgba(51, 65, 85, 0.45) !important;
-  color: #4b5563 !important;
-}
-
-/* Spieler-Kästen unten auf dem Handy im gleichen Karten-Look */
+/* Spieler-Kästen unten auf dem Handy (Schmobbin Cam-Style + Gold-Highlight) */
 .player-scoreboard-strip {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
@@ -378,24 +375,60 @@
 
 .player-mini-card.cam-style {
   position: relative;
-  height: 92px;
-  border-radius: 12px;
+  height: 94px;
+  border-radius: 13px;
   overflow: hidden;
-  padding: 0 !important;
-  border: 2px solid #38bdf8;
+  padding: 0;
+  border: 2.5px solid #38bdf8;
+  background: linear-gradient(145deg, #161b26, #0d1017);
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
   align-items: center;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
 .player-mini-card.cam-style:nth-child(2n) {
   border-color: #e11d48;
 }
 
+.player-mini-card.cam-style:nth-child(3n) {
+  border-color: #60a5fa;
+}
+
 .player-mini-card.cam-style.active-turn {
-  border-color: #fbbf24 !important;
-  box-shadow: 0 0 18px rgba(251, 191, 36, 0.5) !important;
+  border: 3.5px solid #facc15 !important;
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.35), 0 0 24px rgba(250, 204, 21, 0.7) !important;
+  transform: translateY(-3px) scale(1.02);
+}
+
+.cam-bg-avatar {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 1;
+}
+
+.cam-bg-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2rem;
+  font-weight: 900;
+  color: rgba(255, 255, 255, 0.16);
+  background: radial-gradient(circle at 50% 40%, #1e293b, #090d16);
+  z-index: 1;
+}
+
+.cam-gradient-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.8) 0%, rgba(0, 0, 0, 0.12) 55%, transparent 100%);
+  z-index: 2;
 }
 
 .player-mini-pill {
@@ -410,156 +443,15 @@
   text-transform: uppercase;
   padding: 3px 10px;
   border-radius: 999px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.75);
   white-space: nowrap;
   max-width: 92%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* =========================================================
-   SCHMOBBIN FRAGEN-KARTE, GRÜNE LÖSUNGS-PILLE & TURN-BANNER
-   ========================================================= */
-
-/* Turn-Pille oben rechts über dem Board */
-.board-top-turn-row {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 10px;
-}
-
-.schmobbin-turn-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  background: linear-gradient(90deg, #991b1b 0%, #3b0764 48%, #1d4ed8 100%);
-  border: 1.5px solid rgba(96, 165, 250, 0.55);
-  border-radius: 999px;
-  padding: 6px 18px;
-  color: #ffffff;
-  font-weight: 900;
-  font-size: 0.9rem;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-  box-shadow: 0 0 22px rgba(59, 130, 246, 0.45), 0 0 18px rgba(225, 29, 72, 0.35);
-}
-
-.schmobbin-turn-star {
-  color: rgba(255, 255, 255, 0.55);
-  font-size: 0.85rem;
-}
-
-.schmobbin-turn-avatar {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 1.5px solid #fff;
-  background: #0f172a;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.75rem;
-}
-
-/* Schmobbin Fragen-Modal / Karte */
-.schmobbin-question-card {
-  width: 100%;
-  max-width: 860px;
-  background: radial-gradient(circle at 50% 0%, #1d4ed8 0%, #0f2954 65%, #091936 100%) !important;
-  border: 2px solid #38bdf8 !important;
-  border-radius: 20px !important;
-  padding: 26px 28px !important;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
+.player-footer-hint {
   text-align: center;
-  box-shadow: 0 20px 55px rgba(0, 0, 0, 0.8), 0 0 30px rgba(56, 189, 248, 0.3) !important;
-  animation: slide-up-fade 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.schmobbin-q-topbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-}
-
-.schmobbin-cat-tag {
-  background: rgba(9, 16, 32, 0.85);
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  color: #e2e8f0;
-  padding: 6px 14px;
-  border-radius: 10px;
-  font-size: 0.82rem;
-  font-weight: 900;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-}
-
-.schmobbin-pts-tag {
-  background: rgba(9, 16, 32, 0.85);
-  border: 1.5px solid #fbbf24;
-  color: #ffffff;
-  padding: 6px 14px;
-  border-radius: 10px;
-  font-size: 0.85rem;
-  font-weight: 900;
-  font-style: italic;
-  letter-spacing: 0.8px;
-  box-shadow: 0 0 12px rgba(251, 191, 36, 0.25);
-}
-
-.schmobbin-q-body {
-  font-size: clamp(1.35rem, 3.2vw, 2.05rem);
-  font-weight: 900;
-  text-transform: uppercase;
-  line-height: 1.35;
-  color: #ffffff;
-  letter-spacing: 0.5px;
-  padding: 8px 6px;
-}
-
-/* Lila-blaue "NAME IS ANSWERING" Pille unter der Frage */
-.schmobbin-answering-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  align-self: center;
-  background: rgba(67, 56, 202, 0.45);
-  border: 1.5px solid rgba(129, 140, 248, 0.65);
-  color: #ffffff;
-  padding: 7px 20px;
-  border-radius: 999px;
-  font-size: 0.85rem;
-  font-weight: 900;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-  box-shadow: 0 0 20px rgba(99, 102, 241, 0.35);
-}
-
-/* Grün umrandete Lösungs-Pille (wenn Frage komplett falsch beantwortet wurde) */
-.schmobbin-reveal-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  align-self: center;
-  background: linear-gradient(180deg, #065f46 0%, #064e3b 100%);
-  border: 2.5px solid #34d399;
-  color: #ffffff;
-  padding: 12px 32px;
-  border-radius: 18px;
-  font-size: clamp(1.2rem, 2.8vw, 1.65rem);
-  font-weight: 900;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  box-shadow: 0 0 28px rgba(16, 185, 129, 0.55), inset 0 1px 0 rgba(167, 243, 208, 0.4);
-  animation: pop-in 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-/* Dicke, auffällige Umrandung für das aktive Spieler-Viereck unten */
-.player-score-card.cam-style.active-turn,
-.player-mini-card.cam-style.active-turn {
-  border: 4px solid #facc15 !important;
-  box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.35), 0 0 32px rgba(250, 204, 21, 0.75) !important;
-  transform: translateY(-5px) scale(1.025);
+  color: #94a3b8;
+  font-size: 0.8rem;
 }

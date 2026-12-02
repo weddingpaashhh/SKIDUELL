@@ -112,7 +112,6 @@ export default function PlayerPage() {
     const list = data || [];
     setAllPlayers(list);
 
-    // Falls der Host den Spieler gekickt hat -> zurück zur Lobby
     if (list.length > 0 && !list.some((p) => p.id === playerId)) {
       localStorage.removeItem(`skiduell_player_${code}`);
       alert('Du wurdest vom Host aus der Lobby entfernt.');
@@ -172,7 +171,7 @@ export default function PlayerPage() {
   );
   const buzzedPlayerObj = allPlayers.find((p) => p.id === room.buzzed_player_id);
 
-  // Team-Gruppierung für Scoreboard
+  // Team-Gruppierung
   const teamNums = [...new Set(allPlayers.map((p) => p.team_number || 1))].sort((a, b) => a - b);
   const activeTeams = teamNums.map((num) => {
     const members = allPlayers.filter((p) => (p.team_number || 1) === num);
@@ -183,6 +182,10 @@ export default function PlayerPage() {
   const currentTurnLabel = room.is_team_mode
     ? `Team ${room.active_team} (${activeTeamObj?.members.map((m) => m.name).join(' & ') || ''})`
     : activeTurnPlayer?.name || 'Spieler';
+
+  const buzzedLabel = room.is_team_mode && buzzedPlayerObj
+    ? `${buzzedPlayerObj.name} (Team ${buzzedPlayerObj.team_number || 1})`
+    : buzzedPlayerObj?.name || 'SPIELER';
 
   const sortedRank = [...allPlayers].sort((a, b) => b.score - a.score).findIndex((p) => p.id === playerId) + 1;
 
@@ -238,7 +241,7 @@ export default function PlayerPage() {
       subLabel = 'Sagt jetzt eure Lösung!';
     } else {
       mainLabel = 'Gesperrt';
-      subLabel = `${buzzedPlayerObj?.name || 'Jemand'} hat gebuzzert`;
+      subLabel = `${buzzedLabel} hat gebuzzert`;
     }
   }
 
@@ -268,20 +271,18 @@ export default function PlayerPage() {
         </div>
       </header>
 
-      {/* ANSICHT 1: FRAGE WIRD ANGEZEIGT */}
+      {/* ANSICHT 1: SCHMOBBIN FRAGEN-KARTE + GRÜNE LÖSUNGS-PILLE + BUZZER */}
       {isQuestionVisible ? (
         <main className="player-question-stage">
-          <div className="player-question-card">
-            {/* IMMER sichtbar über der Frage: Wer gerade dran ist */}
-            <div className="player-q-turn-banner">
-              🎯 Dran ist: {currentTurnLabel}
-            </div>
-
-            <div className="player-q-meta">
-              <span>{activeCategory?.title || 'Kategorie'} · {activeQuestion.points} Pkt.</span>
+          <div className="schmobbin-question-card">
+            <div className="schmobbin-q-topbar">
+              <span className="schmobbin-cat-tag">
+                # {activeCategory?.title || 'KATEGORIE'}
+              </span>
               {(room.status === 'primary_answer' || room.status === 'steal_open') && (
-                <span style={{ color: barColor }}>⏱ {secondsLeft}s</span>
+                <span style={{ color: barColor, fontWeight: 900 }}>⏱ {secondsLeft}s</span>
               )}
+              <span className="schmobbin-pts-tag">{activeQuestion.points} PTS ⚡</span>
             </div>
 
             {(room.status === 'primary_answer' || room.status === 'steal_open') && (
@@ -293,15 +294,40 @@ export default function PlayerPage() {
               </div>
             )}
 
-            <div className="player-q-text">{activeQuestion.question_text}</div>
+            {activeQuestion.image_url && (
+              <img src={activeQuestion.image_url} alt="Fragenbild" className="player-q-image" />
+            )}
+
+            <div className="schmobbin-q-body">{activeQuestion.question_text}</div>
+
+            {room.status === 'reveal' ? (
+              <div className="schmobbin-reveal-pill">{activeQuestion.answer_text}</div>
+            ) : (
+              <div className="schmobbin-answering-pill">
+                {(room.status === 'steal_buzzed' ? buzzedPlayerObj?.avatar_url : activeTurnPlayer?.avatar_url) && (
+                  <img
+                    src={room.status === 'steal_buzzed' ? buzzedPlayerObj.avatar_url : activeTurnPlayer.avatar_url}
+                    alt=""
+                    className="schmobbin-turn-avatar"
+                  />
+                )}
+                <span>
+                  {room.status === 'steal_buzzed'
+                    ? `${buzzedLabel} IS STEALING`
+                    : `${currentTurnLabel} IS ANSWERING`}
+                </span>
+              </div>
+            )}
           </div>
 
-          <div className="buzzer-area">
-            <button className={buttonClass} onClick={handleStealBuzz} disabled={!canSteal}>
-              <span>{mainLabel}</span>
-              <span className="buzzer-subtext">{subLabel}</span>
-            </button>
-          </div>
+          {room.status !== 'reveal' && (
+            <div className="buzzer-area">
+              <button className={buttonClass} onClick={handleStealBuzz} disabled={!canSteal}>
+                <span>{mainLabel}</span>
+                <span className="buzzer-subtext">{subLabel}</span>
+              </button>
+            </div>
+          )}
         </main>
       ) : room.status === 'finished' ? (
         <main className="buzzer-area" style={{ flex: 1 }}>
@@ -320,12 +346,21 @@ export default function PlayerPage() {
           </div>
         </main>
       ) : (
-        /* ANSICHT 4: SCHREIBGESCHÜTZTES BOARD */
+        /* ANSICHT 4: SCHMOBBIN BOARD MIT TURN-PILLE OBEN RECHTS */
         <main className="player-board-section">
-          <div className="player-turn-banner">
-            {isMyPrimaryTurn
-              ? `🎯 ${room.is_team_mode ? `Euer Team (${myTeam}) ist dran!` : 'Du bist dran!'} Sagt Kategorie & Punktzahl.`
-              : `👀 Dran ist: ${currentTurnLabel} (Board ${room.board_number})`}
+          <div className="board-top-turn-row">
+            <div className="schmobbin-turn-pill">
+              <span className="schmobbin-turn-star">★</span>
+              {activeTurnPlayer?.avatar_url ? (
+                <img src={activeTurnPlayer.avatar_url} alt="" className="schmobbin-turn-avatar" />
+              ) : (
+                <span className="schmobbin-turn-avatar">
+                  {(activeTurnPlayer?.name || 'S').charAt(0).toUpperCase()}
+                </span>
+              )}
+              <span>{currentTurnLabel}'S TURN</span>
+              <span className="schmobbin-turn-star">★</span>
+            </div>
           </div>
 
           <div className="player-board-scroll">
@@ -349,51 +384,49 @@ export default function PlayerPage() {
         </main>
       )}
 
-      {/* Alle Mitspieler / Teams unten mit Profilbild, Punkten & Kasten-Highlight */}
+      {/* Spieler-Kästen unten mit Profilbild, dickem Gelb-Rahmen & roter NAME: PUNKTE Pille */}
       <section className="player-scoreboard-strip">
-     {room.is_team_mode
-       ? activeTeams.map((team) => {
-           const isTurn = team.teamNumber === room.active_team;
-           const leadAvatar = team.members.find((m) => m.avatar_url)?.avatar_url;
-           return (
-             <div
-               key={team.teamNumber}
-               className={`player-mini-card cam-style ${isTurn ? 'active-turn' : ''}`}
-             >
-               {leadAvatar ? (
-                 <img src={leadAvatar} alt="" className="cam-bg-avatar" />
-               ) : (
-                 <div className="cam-bg-fallback" style={{ fontSize: '2rem' }}>T{team.teamNumber}</div>
-               )}
-               <div className="cam-gradient-overlay" />
-               <div className="player-mini-pill">
-                 T{team.teamNumber}: {team.score}
-               </div>
-             </div>
-           );
-         })
-       : allPlayers.map((p) => {
-           const isTurn = p.id === room.active_player_id;
-           return (
-             <div
-               key={p.id}
-               className={`player-mini-card cam-style ${isTurn ? 'active-turn' : ''}`}
-             >
-               {p.avatar_url ? (
-                 <img src={p.avatar_url} alt={p.name} className="cam-bg-avatar" />
-               ) : (
-                 <div className="cam-bg-fallback" style={{ fontSize: '2rem' }}>
-                   {p.name.charAt(0).toUpperCase()}
-                 </div>
-               )}
-               <div className="cam-gradient-overlay" />
-               <div className="player-mini-pill">
-                 {p.name}: {p.score}
-               </div>
-             </div>
-           );
-         })}
-   </section>
+        {room.is_team_mode
+          ? activeTeams.map((team) => {
+              const isTurn = team.teamNumber === room.active_team;
+              const leadAvatar = team.members.find((m) => m.avatar_url)?.avatar_url;
+              return (
+                <div
+                  key={team.teamNumber}
+                  className={`player-mini-card cam-style ${isTurn ? 'active-turn' : ''}`}
+                >
+                  {leadAvatar ? (
+                    <img src={leadAvatar} alt="" className="cam-bg-avatar" />
+                  ) : (
+                    <div className="cam-bg-fallback">T{team.teamNumber}</div>
+                  )}
+                  <div className="cam-gradient-overlay" />
+                  <div className="player-mini-pill">
+                    T{team.teamNumber}: {team.score}
+                  </div>
+                </div>
+              );
+            })
+          : allPlayers.map((p) => {
+              const isTurn = p.id === room.active_player_id;
+              return (
+                <div
+                  key={p.id}
+                  className={`player-mini-card cam-style ${isTurn ? 'active-turn' : ''}`}
+                >
+                  {p.avatar_url ? (
+                    <img src={p.avatar_url} alt={p.name} className="cam-bg-avatar" />
+                  ) : (
+                    <div className="cam-bg-fallback">{p.name.charAt(0).toUpperCase()}</div>
+                  )}
+                  <div className="cam-gradient-overlay" />
+                  <div className="player-mini-pill">
+                    {p.name}: {p.score}
+                  </div>
+                </div>
+              );
+            })}
+      </section>
 
       <footer className="player-footer-hint">
         {room.status === 'finished' ? (
