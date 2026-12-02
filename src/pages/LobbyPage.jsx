@@ -47,14 +47,14 @@ export default function LobbyPage() {
     if (!isSupabaseConfigured) return;
     setLoading(true);
 
-    // Standardmäßig die ersten 6 Kategorien je Board vorbelegen
     const { data: allCats } = await supabase
       .from('categories')
-      .select('id, board_number')
+      .select('id')
       .order('sort_order', { ascending: true });
 
-    const b1Ids = (allCats || []).filter((c) => c.board_number === 1).slice(0, 6).map((c) => c.id);
-    const b2Ids = (allCats || []).filter((c) => c.board_number === 2).slice(0, 6).map((c) => c.id);
+    const list = allCats || [];
+    const b1Ids = list.slice(0, 6).map((c) => c.id);
+    const b2Ids = list.slice(6, 12).map((c) => c.id);
 
     const code = Math.random().toString(36).substring(2, 6).toUpperCase();
     const { data, error } = await supabase

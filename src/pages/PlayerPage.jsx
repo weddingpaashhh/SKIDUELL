@@ -7,6 +7,7 @@ import '../styles/PlayerPage.css';
 
 const PRIMARY_DURATION_MS = 30000;
 const STEAL_DURATION_MS = 10000;
+const BASE_TIERS = [100, 200, 300, 400, 500];
 
 export default function PlayerPage() {
   const { code } = useParams();
@@ -189,11 +190,12 @@ export default function PlayerPage() {
 
   const sortedRank = [...allPlayers].sort((a, b) => b.score - a.score).findIndex((p) => p.id === playerId) + 1;
 
+  // Gemeinsamer Kategorien-Pool & Punkte-Multiplikator für Board 2
+  const boardMultiplier = room.board_number === 2 ? 2 : 1;
   const rawIds = room.board_number === 1 ? room.board1_category_ids : room.board2_category_ids;
   const boardCategories = rawIds && rawIds.length > 0
     ? rawIds.map((id) => categories.find((c) => c.id === id)).filter(Boolean)
-    : categories.filter((c) => c.board_number === room.board_number).slice(0, 6);
-  const pointRows = room.board_number === 1 ? [100, 200, 300, 400, 500] : [200, 400, 600, 800, 1000];
+    : (room.board_number === 1 ? categories.slice(0, 6) : categories.slice(6, 12));
   const playedIds = room.played_question_ids || [];
 
   const activeQuestion = room.active_question_id
@@ -282,7 +284,7 @@ export default function PlayerPage() {
               {(room.status === 'primary_answer' || room.status === 'steal_open') && (
                 <span style={{ color: barColor, fontWeight: 900 }}>⏱ {secondsLeft}s</span>
               )}
-              <span className="schmobbin-pts-tag">{activeQuestion.points} PTS ⚡</span>
+              <span className="schmobbin-pts-tag">{activeQuestion.points * boardMultiplier} PTS ⚡</span>
             </div>
 
             {(room.status === 'primary_answer' || room.status === 'steal_open') && (
@@ -368,12 +370,12 @@ export default function PlayerPage() {
               {boardCategories.map((cat) => (
                 <div key={cat.id} className="player-board-col">
                   <div className="player-cat-cell">{cat.title}</div>
-                  {pointRows.map((pts) => {
-                    const q = questions.find((item) => item.category_id === cat.id && item.points === pts);
+                  {BASE_TIERS.map((basePts) => {
+                    const q = questions.find((item) => item.category_id === cat.id && item.points === basePts);
                     const isPlayed = !q || playedIds.includes(q.id);
                     return (
-                      <div key={pts} className={`player-point-cell ${isPlayed ? 'played' : ''}`}>
-                        {q ? pts : ''}
+                      <div key={basePts} className={`player-point-cell ${isPlayed ? 'played' : ''}`}>
+                        {q ? basePts * boardMultiplier : ''}
                       </div>
                     );
                   })}

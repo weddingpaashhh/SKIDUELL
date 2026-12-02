@@ -7,6 +7,7 @@ import '../styles/HostPage.css';
 
 const PRIMARY_DURATION_MS = 30000;
 const STEAL_DURATION_MS = 10000;
+const BASE_TIERS = [100, 200, 300, 400, 500];
 
 export default function HostPage() {
   const { code } = useParams();
@@ -30,9 +31,8 @@ export default function HostPage() {
   const timeoutTriggeredRef = useRef(false);
   const lastStatusRef = useRef(null);
 
-  // Builder & Editor States
+  // Builder & Editor States (gemeinsamer Pool für beide Boards!)
   const [builderBoard, setBuilderBoard] = useState(1);
-  const [editorBoard, setEditorBoard] = useState(1);
   const [catTitle, setCatTitle] = useState('');
   const [selectedCatId, setSelectedCatId] = useState('');
   const [points, setPoints] = useState(100);
@@ -169,9 +169,8 @@ export default function HostPage() {
     const { data: qs } = await supabase.from('questions').select('*').order('points', { ascending: true });
     setQuestions(qs || []);
 
-    const boardCats = allCats.filter((c) => c.board_number === editorBoard);
-    if (boardCats.length && !boardCats.some((c) => c.id === selectedCatId)) {
-      setSelectedCatId(boardCats[0].id);
+    if (allCats.length && !allCats.some((c) => c.id === selectedCatId)) {
+      setSelectedCatId(allCats[0].id);
     }
   }
 
@@ -205,11 +204,13 @@ export default function HostPage() {
     });
   }
 
-  // --- BOARD-BUILDER & MIXER ---
+  // --- GEMEINSAMER BOARD-BUILDER & MIXER (ALLE KATEGORIEN FÜR BEIDE BOARDS) ---
   function getSelectedIdsForBoard(bNum) {
     const raw = bNum === 1 ? room?.board1_category_ids : room?.board2_category_ids;
     if (raw && raw.length > 0) return raw;
-    return categories.filter((c) => c.board_number === bNum).slice(0, 6).map((c) => c.id);
+    return bNum === 1
+      ? categories.slice(0, 6).map((c) => c.id)
+      : categories.slice(6, 12).map((c) => c.id);
   }
 
   async function updateSelectedBoardCategories(bNum, newIds) {
@@ -231,9 +232,14 @@ export default function HostPage() {
 
   async function swapSingleCategory(bNum, oldCatId) {
     const current = getSelectedIdsForBoard(bNum);
-    const pool = categories.filter((c) => c.board_number === bNum && !current.includes(c.id));
+    const otherBoardIds = getSelectedIdsForBoard(bNum === 1 ? 2 : 1);
+    // Bevorzuge Kategorien, die weder auf diesem noch auf dem anderen Board liegen
+    let pool = categories.filter((c) => !current.includes(c.id) && !otherBoardIds.includes(c.id));
     if (pool.length === 0) {
-      alert('Keine weiteren ungenutzten Kategorien für dieses Board vorhanden!');
+      pool = categories.filter((c) => !current.includes(c.id));
+    }
+    if (pool.length === 0) {
+      alert('Keine weiteren ungenutzten Kategorien vorhanden!');
       return;
     }
     const randomReplacement = pool[Math.floor(Math.random() * pool.length)];
@@ -242,7 +248,11 @@ export default function HostPage() {
   }
 
   async function shuffleEntireBoard(bNum) {
-    const pool = [...categories.filter((c) => c.board_number === bNum)];
+    const otherBoardIds = getSelectedIdsForBoard(bNum === 1 ? 2 : 1);
+    let pool = categories.filter((c) => !otherBoardIds.includes(c.id));
+    if (pool.length < 6) {
+      pool = [...categories];
+    }
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [pool[i], pool[j]] = [pool[j], pool[i]];
@@ -252,6 +262,8 @@ export default function HostPage() {
   }
 
   // --- SPIEL-LOGIK ---
+  const boardMultiplier = room?.board_number === 2 ? 2 : 1;
+
   async function startGame() {
     const currentPlayers = await fetchPlayers(room.id);
     if (!currentPlayers.length) {
@@ -414,7 +426,8 @@ export default function HostPage() {
   async function handlePrimaryCorrect() {
     if (!activeQuestion) return;
     playSound('correct', soundEnabled);
-    await updateTurnPoints(room.active_player_id, room.active_team, activeQuestion.points);
+    const effectivePoints = activeQuestion.points * boardMultiplier;
+    await updateTurnPoints(room.active_player_id, room.active_team, effectivePoints);
     const next = await getNextTurnFromDb();
     await finishQuestion(next.nextPlayerId, next.nextTeam);
   }
@@ -422,7 +435,8 @@ export default function HostPage() {
   async function handlePrimaryWrong() {
     if (!activeQuestion) return;
     playSound('wrong', soundEnabled);
-    const penalty = Math.floor(activeQuestion.points / 2);
+    const effectivePoints = activeQuestion.points * boardMultiplier;
+    const penalty = Math.floor(effectivePoints / 2);
     await updateTurnPoints(room.active_player_id, room.active_team, -penalty);
 
     const freshPlayers = await fetchPlayers(room.id);
@@ -489,8 +503,9 @@ export default function HostPage() {
     playSound('correct', soundEnabled);
     const stealer = players.find((p) => p.id === room.buzzed_player_id);
     const stealerTeam = stealer?.team_number || 1;
+    const effectivePoints = activeQuestion.points * boardMultiplier;
 
-    await updateTurnPoints(room.buzzed_player_id, stealerTeam, activeQuestion.points);
+    await updateTurnPoints(room.buzzed_player_id, stealerTeam, effectivePoints);
 
     if (stealer?.profile_id) {
       const { data: prof } = await supabase.from('profiles').select('steals_won').eq('id', stealer.profile_id).single();
@@ -508,7 +523,8 @@ export default function HostPage() {
     playSound('wrong', soundEnabled);
     const failedStealer = players.find((p) => p.id === room.buzzed_player_id);
     const failedTeam = failedStealer?.team_number || 1;
-    const penalty = Math.floor(activeQuestion.points / 2);
+    const effectivePoints = activeQuestion.points * boardMultiplier;
+    const penalty = Math.floor(effectivePoints / 2);
 
     await updateTurnPoints(room.buzzed_player_id, failedTeam, -penalty);
 
@@ -543,7 +559,6 @@ export default function HostPage() {
         setRoom(data);
       }
     } else {
-      // Niemand mehr übrig -> Lösung grün einblenden!
       const { data } = await supabase
         .from('rooms')
         .update({
@@ -633,14 +648,13 @@ export default function HostPage() {
     }
   }
 
-  // --- EDITOR-LOGIK ---
+  // --- EDITOR-LOGIK (GEMEINSAMER POOL FÜR BEIDE BOARDS) ---
   async function handleAddCategory(e) {
     e.preventDefault();
     if (!catTitle.trim()) return;
-    const count = categories.filter((c) => c.board_number === editorBoard).length;
     const { data } = await supabase
       .from('categories')
-      .insert({ title: catTitle.trim(), board_number: editorBoard, sort_order: count })
+      .insert({ title: catTitle.trim(), board_number: 1, sort_order: categories.length })
       .select()
       .single();
     setCatTitle('');
@@ -717,16 +731,13 @@ export default function HostPage() {
   const boardCategories = activeBoardIds
     .map((id) => categories.find((c) => c.id === id))
     .filter(Boolean);
-  const pointRows = room.board_number === 1 ? [100, 200, 300, 400, 500] : [200, 400, 600, 800, 1000];
 
   const builderSelectedIds = getSelectedIdsForBoard(builderBoard);
-  const builderPool = categories.filter((c) => c.board_number === builderBoard);
+  const otherBoardSelectedIds = getSelectedIdsForBoard(builderBoard === 1 ? 2 : 1);
 
-  const editorCategories = categories.filter((c) => c.board_number === editorBoard);
-  const editorPointOptions = editorBoard === 1 ? [100, 200, 300, 400, 500] : [200, 400, 600, 800, 1000];
   const sortedLeaderboard = [...players].sort((a, b) => b.score - a.score);
-
   const barColor = timerProgress > 50 ? '#22c55e' : timerProgress > 25 ? '#f59e0b' : '#ef4444';
+  const modalEffectivePoints = activeQuestion ? activeQuestion.points * boardMultiplier : 0;
 
   return (
     <div className="host-layout">
@@ -764,13 +775,13 @@ export default function HostPage() {
                 className={room.board_number === 1 ? 'btn-primary' : 'btn-secondary'}
                 onClick={() => switchBoard(1)}
               >
-                Board 1
+                Board 1 (1x)
               </button>
               <button
                 className={room.board_number === 2 ? 'btn-primary' : 'btn-secondary'}
                 onClick={() => switchBoard(2)}
               >
-                Board 2
+                Board 2 (2x)
               </button>
               <button
                 style={{ background: '#f59e0b', color: '#000', padding: '8px 14px' }}
@@ -783,7 +794,7 @@ export default function HostPage() {
         </div>
       </header>
 
-      {/* TAB 2: BOARD-BUILDER */}
+      {/* TAB 2: GEMEINSAMER BOARD-BUILDER FÜR BOARD 1 & BOARD 2 */}
       {activeTab === 'builder' ? (
         <div className="builder-container">
           <div className="builder-header-bar">
@@ -792,20 +803,20 @@ export default function HostPage() {
                 className={builderBoard === 1 ? 'btn-primary' : 'btn-secondary'}
                 onClick={() => setBuilderBoard(1)}
               >
-                Board 1 Deck (100–500)
+                Board 1 konfigurieren (100–500 Pkt.)
               </button>
               <button
                 className={builderBoard === 2 ? 'btn-primary' : 'btn-secondary'}
                 onClick={() => setBuilderBoard(2)}
               >
-                Board 2 Deck (200–1000)
+                Board 2 konfigurieren (200–1000 Pkt.)
               </button>
             </div>
             <button
               style={{ background: '#8b5cf6', color: '#fff', padding: '10px 16px' }}
               onClick={() => shuffleEntireBoard(builderBoard)}
             >
-              🎲 Komplettes Board neu mischen
+              🎲 Board {builderBoard} neu mischen
             </button>
           </div>
 
@@ -835,10 +846,11 @@ export default function HostPage() {
             })}
           </div>
 
-          <h3>Alle verfügbaren Kategorien:</h3>
+          <h3>Alle verfügbaren Kategorien (für beide Boards nutzbar):</h3>
           <div className="pool-grid">
-            {builderPool.map((cat) => {
+            {categories.map((cat) => {
               const isSelected = builderSelectedIds.includes(cat.id);
+              const isOnOtherBoard = otherBoardSelectedIds.includes(cat.id);
               const qCount = questions.filter((q) => q.category_id === cat.id).length;
               return (
                 <div
@@ -848,7 +860,9 @@ export default function HostPage() {
                 >
                   <div>
                     <strong>{cat.title}</strong>
-                    <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>{qCount} Fragen</div>
+                    <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
+                      {qCount} Fragen {isOnOtherBoard ? `· auch auf Board ${builderBoard === 1 ? 2 : 1}` : ''}
+                    </div>
                   </div>
                   <span>{isSelected ? '✅ Aktiv' : '+ Wählen'}</span>
                 </div>
@@ -857,33 +871,18 @@ export default function HostPage() {
           </div>
         </div>
       ) : activeTab === 'editor' ? (
-        /* TAB 3: FRAGEN & ZITATE EDITOR */
+        /* TAB 3: GEMEINSAMER FRAGEN & ZITATE EDITOR */
         <div className="host-editor-container">
-          <div className="host-controls">
-            <button
-              className={editorBoard === 1 ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => { setEditorBoard(1); setPoints(100); }}
-            >
-              Board 1 (100 – 500)
-            </button>
-            <button
-              className={editorBoard === 2 ? 'btn-primary' : 'btn-secondary'}
-              onClick={() => { setEditorBoard(2); setPoints(200); }}
-            >
-              Board 2 (200 – 1000)
-            </button>
-          </div>
-
           <div className="editor-forms-grid">
             <form className="editor-card" onSubmit={handleAddCategory}>
-              <h3>Neue Kategorie (Board {editorBoard})</h3>
+              <h3>Neue Kategorie anlegen (für alle Boards)</h3>
               <input
                 placeholder="z. B. Legendäre Hüttenzitate"
                 value={catTitle}
                 onChange={(e) => setCatTitle(e.target.value)}
               />
               <button type="submit" style={{ background: '#22c55e', color: '#052e16', padding: '12px' }}>
-                Kategorie anlegen
+                Kategorie speichern
               </button>
             </form>
 
@@ -891,13 +890,15 @@ export default function HostPage() {
               <h3>Neue Frage / Zitat hinzufügen</h3>
               <div className="editor-select-row">
                 <select value={selectedCatId} onChange={(e) => setSelectedCatId(e.target.value)}>
-                  {editorCategories.map((c) => (
+                  {categories.map((c) => (
                     <option key={c.id} value={c.id}>{c.title}</option>
                   ))}
                 </select>
-                <select value={points} onChange={(e) => setPoints(e.target.value)} style={{ maxWidth: '130px' }}>
-                  {editorPointOptions.map((p) => (
-                    <option key={p} value={p}>{p} Pkt.</option>
+                <select value={points} onChange={(e) => setPoints(e.target.value)} style={{ maxWidth: '175px' }}>
+                  {BASE_TIERS.map((p) => (
+                    <option key={p} value={p}>
+                      Stufe {p / 100} ({p} / {p * 2} Pkt.)
+                    </option>
                   ))}
                 </select>
               </div>
@@ -908,7 +909,6 @@ export default function HostPage() {
                 onChange={(e) => setQuestionText(e.target.value)}
               />
 
-              {/* Bild hochladen oder URL einfügen */}
               <div className="editor-image-upload-row">
                 <label className="editor-upload-label">
                   {uploadingImage ? 'Lädt hoch...' : '🖼️ Bild hochladen'}
@@ -952,7 +952,7 @@ export default function HostPage() {
           </div>
 
           <div className="editor-categories-grid">
-            {editorCategories.map((cat) => (
+            {categories.map((cat) => (
               <div key={cat.id} className="editor-card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <h3 style={{ color: '#38bdf8' }}>{cat.title}</h3>
@@ -965,7 +965,7 @@ export default function HostPage() {
                   .map((q) => (
                     <div key={q.id} className="editor-question-item">
                       <div className="editor-question-top">
-                        <span>{q.points} Punkte</span>
+                        <span>{q.points} / {q.points * 2} Pkt.</span>
                         <button onClick={() => handleDeleteQuestion(q.id)} className="btn-delete-small">
                           Löschen
                         </button>
@@ -1122,18 +1122,19 @@ export default function HostPage() {
             {boardCategories.map((cat) => (
               <div key={cat.id} className="board-column">
                 <div className="category-header">{cat.title}</div>
-                {pointRows.map((pts) => {
-                  const q = questions.find((item) => item.category_id === cat.id && item.points === pts);
+                {BASE_TIERS.map((basePts) => {
+                  const q = questions.find((item) => item.category_id === cat.id && item.points === basePts);
                   const isPlayed = q && playedIds.includes(q.id);
                   const isDisabled = !q || isPlayed;
+                  const displayPoints = basePts * boardMultiplier;
                   return (
                     <button
-                      key={pts}
+                      key={basePts}
                       className={`point-tile ${isPlayed ? 'played' : ''}`}
                       disabled={isDisabled}
                       onClick={() => openQuestion(q)}
                     >
-                      {q ? pts : ''}
+                      {q ? displayPoints : ''}
                     </button>
                   );
                 })}
@@ -1203,7 +1204,7 @@ export default function HostPage() {
             })}
       </footer>
 
-      {/* Schmobbin Fragen-Modal für den Host (inkl. grüner Lösungs-Pille bei Nicht-Lösen) */}
+      {/* Schmobbin Fragen-Modal für den Host */}
       {activeQuestion && (
         <div className="question-overlay">
           <div className="schmobbin-question-card">
@@ -1214,7 +1215,7 @@ export default function HostPage() {
               {(room.status === 'primary_answer' || room.status === 'steal_open') && (
                 <span style={{ color: barColor, fontWeight: 900 }}>⏱ {secondsLeft}s</span>
               )}
-              <span className="schmobbin-pts-tag">{activeQuestion.points} PTS ⚡</span>
+              <span className="schmobbin-pts-tag">{modalEffectivePoints} PTS ⚡</span>
             </div>
 
             {(room.status === 'primary_answer' || room.status === 'steal_open') && (
@@ -1232,7 +1233,6 @@ export default function HostPage() {
 
             <div className="schmobbin-q-body">{activeQuestion.question_text}</div>
 
-            {/* Grün umrandete Lösungs-Pille für ALLE, wenn niemand die Frage wusste */}
             {room.status === 'reveal' ? (
               <>
                 <div className="schmobbin-reveal-pill">{activeQuestion.answer_text}</div>
@@ -1264,10 +1264,10 @@ export default function HostPage() {
                     </div>
                     <div className="modal-actions">
                       <button className="btn-correct" onClick={handlePrimaryCorrect}>
-                        Richtig (+{activeQuestion.points})
+                        Richtig (+{modalEffectivePoints})
                       </button>
                       <button className="btn-wrong" onClick={handlePrimaryWrong}>
-                        Falsch (-{Math.floor(activeQuestion.points / 2)} & Steal)
+                        Falsch (-{Math.floor(modalEffectivePoints / 2)} & Steal)
                       </button>
                     </div>
                   </>
@@ -1310,10 +1310,10 @@ export default function HostPage() {
                     </div>
                     <div className="modal-actions">
                       <button className="btn-correct" onClick={handleStealCorrect}>
-                        Steal Richtig (+{activeQuestion.points})
+                        Steal Richtig (+{modalEffectivePoints})
                       </button>
                       <button className="btn-wrong" onClick={handleStealWrong}>
-                        Steal Falsch (-{Math.floor(activeQuestion.points / 2)})
+                        Steal Falsch (-{Math.floor(modalEffectivePoints / 2)})
                       </button>
                     </div>
                   </>
