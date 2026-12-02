@@ -1031,7 +1031,7 @@ export default function HostPage() {
                       disabled={isDisabled}
                       onClick={() => openQuestion(q)}
                     >
-                      {q && !isPlayed ? pts : ''}
+                      {q ? pts : ''}
                     </button>
                   );
                 })}
@@ -1043,63 +1043,63 @@ export default function HostPage() {
 
       {/* Scoreboard unten: im Team-Modus nach Teams gruppiert, im Solo-Modus alle Spieler mit leuchtendem Kasten */}
       <footer className="scoreboard-bar">
-        {room.is_team_mode
-          ? activeTeams.map((team) => {
-              const isTurn = team.teamNumber === room.active_team;
-              return (
-                <div
-                  key={team.teamNumber}
-                  className={`player-score-card ${isTurn ? 'active-turn' : ''}`}
-                  onClick={() => selectActiveTurn(team.members[0]?.id, team.teamNumber)}
-                >
-                  {isTurn && <div className="turn-tag-badge">🎯 Am Zug</div>}
-                  <div className="player-score-name">Team {team.teamNumber}</div>
-                  <div className="team-members-sub">
-                    {team.members.map((m) => m.name).join(' & ')}
-                  </div>
-                  <div className={`player-score-value ${team.score < 0 ? 'negative' : ''}`}>
-                    {team.score}
-                  </div>
-                  <div className="score-mini-controls" onClick={(e) => e.stopPropagation()}>
-                    <button className="score-mini-btn" onClick={() => updateTurnPoints(null, team.teamNumber, -50)}>-50</button>
-                    <button className="score-mini-btn" onClick={() => updateTurnPoints(null, team.teamNumber, 50)}>+50</button>
-                  </div>
-                </div>
-              );
-            })
-          : players.map((p) => {
-              const isTurn = p.id === room.active_player_id;
-              return (
-                <div
-                  key={p.id}
-                  className={`player-score-card ${isTurn ? 'active-turn' : ''}`}
-                  onClick={() => selectActiveTurn(p.id, p.team_number || 1)}
-                >
-                  {isTurn && <div className="turn-tag-badge">🎯 Am Zug</div>}
-                  <div className="player-score-top">
-                    {p.avatar_url ? (
-                      <img src={p.avatar_url} alt="" className="chip-avatar" />
-                    ) : (
-                      <div
-                        className="chip-avatar"
-                        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900, color: '#38bdf8' }}
-                      >
-                        {p.name.charAt(0).toUpperCase()}
-                      </div>
-                    )}
-                    <div className="player-score-name">{p.name}</div>
-                  </div>
-                  <div className={`player-score-value ${p.score < 0 ? 'negative' : ''}`}>
-                    {p.score}
-                  </div>
-                  <div className="score-mini-controls" onClick={(e) => e.stopPropagation()}>
-                    <button className="score-mini-btn" onClick={() => updateTurnPoints(p.id, 1, -50)}>-50</button>
-                    <button className="score-mini-btn" onClick={() => updateTurnPoints(p.id, 1, 50)}>+50</button>
-                  </div>
-                </div>
-              );
-            })}
-      </footer>
+     {room.is_team_mode
+       ? activeTeams.map((team) => {
+           const isTurn = team.teamNumber === room.active_team;
+           const leadAvatar = team.members.find((m) => m.avatar_url)?.avatar_url;
+           return (
+             <div
+               key={team.teamNumber}
+               className={`player-score-card cam-style ${isTurn ? 'active-turn' : ''}`}
+               onClick={() => selectActiveTurn(team.members[0]?.id, team.teamNumber)}
+             >
+               {isTurn && <div className="cam-turn-indicator">🎯 AM ZUG</div>}
+               {leadAvatar ? (
+                 <img src={leadAvatar} alt="" className="cam-bg-avatar" />
+               ) : (
+                 <div className="cam-bg-fallback">T{team.teamNumber}</div>
+               )}
+               <div className="cam-gradient-overlay" />
+
+               <div className="cam-mini-controls" onClick={(e) => e.stopPropagation()}>
+                 <button className="score-mini-btn" onClick={() => updateTurnPoints(null, team.teamNumber, -50)}>-50</button>
+                 <button className="score-mini-btn" onClick={() => updateTurnPoints(null, team.teamNumber, 50)}>+50</button>
+               </div>
+
+               <div className="cam-name-pill">
+                 TEAM {team.teamNumber} ({team.members.map((m) => m.name).join(' & ')}): {team.score}
+               </div>
+             </div>
+           );
+         })
+       : players.map((p) => {
+           const isTurn = p.id === room.active_player_id;
+           return (
+             <div
+               key={p.id}
+               className={`player-score-card cam-style ${isTurn ? 'active-turn' : ''}`}
+               onClick={() => selectActiveTurn(p.id, p.team_number || 1)}
+             >
+               {isTurn && <div className="cam-turn-indicator">🎯 AM ZUG</div>}
+               {p.avatar_url ? (
+                 <img src={p.avatar_url} alt={p.name} className="cam-bg-avatar" />
+               ) : (
+                 <div className="cam-bg-fallback">{p.name.charAt(0).toUpperCase()}</div>
+               )}
+               <div className="cam-gradient-overlay" />
+
+               <div className="cam-mini-controls" onClick={(e) => e.stopPropagation()}>
+                 <button className="score-mini-btn" onClick={() => updateTurnPoints(p.id, 1, -50)}>-50</button>
+                 <button className="score-mini-btn" onClick={() => updateTurnPoints(p.id, 1, 50)}>+50</button>
+               </div>
+
+               <div className="cam-name-pill">
+                 {p.name}: {p.score}
+               </div>
+             </div>
+           );
+         })}
+   </footer>
 
       {/* Fragen-Modal für den Host */}
       {activeQuestion && (

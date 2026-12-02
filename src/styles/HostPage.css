@@ -544,3 +544,200 @@
   letter-spacing: 0.5px;
   align-self: center;
 }
+
+/* =========================================================
+   SCHMOBBIN SHOW-DESIGN OVERRIDE (BOARD & SPIELER-KÄSTEN)
+   ========================================================= */
+
+body {
+  background-color: #07090e !important;
+  background-image: radial-gradient(circle at 50% 0%, #111827 0%, #07090e 75%) !important;
+}
+
+/* 6-Spalten Board */
+.jeopardy-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(145px, 1fr));
+  gap: 12px;
+  min-height: 360px;
+}
+
+.board-column {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Rote/Karmesin-Kategorie-Köpfe mit Glow */
+.category-header {
+  background: linear-gradient(180deg, #b91c3b 0%, #7f1229 100%) !important;
+  border: 1.5px solid rgba(251, 113, 133, 0.55) !important;
+  border-radius: 14px !important;
+  padding: 14px 10px !important;
+  min-height: 64px !important;
+  color: #ffffff !important;
+  font-weight: 900 !important;
+  font-size: 0.92rem !important;
+  letter-spacing: 0.8px !important;
+  text-transform: uppercase;
+  box-shadow: 0 0 22px rgba(225, 29, 72, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+}
+
+/* Blaue Punkte-Kacheln mit weißer kursiver Zahl */
+.point-tile {
+  flex: 1;
+  min-height: 60px !important;
+  background: linear-gradient(180deg, #255899 0%, #173b6c 100%) !important;
+  border: 1.5px solid rgba(96, 165, 250, 0.45) !important;
+  border-radius: 14px !important;
+  color: #ffffff !important;
+  font-size: 1.65rem !important;
+  font-weight: 900 !important;
+  font-style: italic !important;
+  letter-spacing: 1px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(147, 197, 253, 0.3) !important;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.45) !important;
+  transition: transform 0.16s ease, filter 0.16s ease, box-shadow 0.16s ease !important;
+}
+
+.point-tile:hover:not(:disabled) {
+  background: linear-gradient(180deg, #2f6bb8 0%, #1d4a87 100%) !important;
+  border-color: #93c5fd !important;
+  transform: translateY(-2px) scale(1.015) !important;
+  box-shadow: 0 0 20px rgba(59, 130, 246, 0.45) !important;
+}
+
+/* Gespieltes / belegtes Feld: Anthrazit mit grauer Zahl (wie im Screenshot!) */
+.point-tile.played,
+.point-tile:disabled.played {
+  background: linear-gradient(180deg, #1d222b 0%, #151921 100%) !important;
+  border: 1.5px solid rgba(51, 65, 85, 0.45) !important;
+  color: #4b5563 !important;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.5) !important;
+  text-shadow: none !important;
+  opacity: 1 !important;
+}
+
+/* =========================================================
+   SPIELER-KÄSTEN UNTEN (MIT VOLLBILD-AVATAR & NAME: PUNKTE)
+   ========================================================= */
+
+.scoreboard-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
+  margin-top: 4px;
+}
+
+.player-score-card.cam-style {
+  position: relative;
+  height: 155px;
+  border-radius: 16px;
+  overflow: hidden;
+  padding: 0 !important;
+  background: linear-gradient(145deg, #161b26, #0d1017);
+  border: 2.5px solid #38bdf8;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+/* Farbwechsel der Rahmen wie im Stream-Layout */
+.player-score-card.cam-style:nth-child(2n) {
+  border-color: #e11d48;
+}
+
+.player-score-card.cam-style:nth-child(3n) {
+  border-color: #60a5fa;
+}
+
+/* Aktiver Spieler / Team am Zug leuchtet intensiv */
+.player-score-card.cam-style.active-turn {
+  border-color: #fbbf24 !important;
+  box-shadow: 0 0 26px rgba(251, 191, 36, 0.55) !important;
+  transform: translateY(-4px) scale(1.02);
+}
+
+.cam-bg-avatar {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 1;
+}
+
+.cam-bg-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 3.4rem;
+  font-weight: 900;
+  color: rgba(255, 255, 255, 0.16);
+  background: radial-gradient(circle at 50% 40%, #1e293b, #090d16);
+  z-index: 1;
+}
+
+/* Sanfter dunkler Verlauf unten hinter der Namens-Pille */
+.cam-gradient-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0.1) 55%, transparent 100%);
+  z-index: 2;
+}
+
+/* Rote Namens- & Punkte-Pille unten mittig ("NAME: PUNKTE") */
+.cam-name-pill {
+  position: relative;
+  z-index: 3;
+  margin-bottom: 12px;
+  background: linear-gradient(180deg, #9f1239 0%, #6b0f2a 100%);
+  border: 1.5px solid rgba(251, 113, 133, 0.6);
+  color: #ffffff;
+  font-weight: 900;
+  font-size: 0.85rem;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  padding: 5px 16px;
+  border-radius: 999px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.75);
+  white-space: nowrap;
+  max-width: 90%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Kleine +/- Buttons oben rechts in der Ecke für den Host */
+.cam-mini-controls {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 4;
+  display: flex;
+  gap: 4px;
+  opacity: 0.85;
+}
+
+.cam-mini-controls:hover {
+  opacity: 1;
+}
+
+.cam-turn-indicator {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 4;
+  background: #fbbf24;
+  color: #000;
+  font-size: 0.7rem;
+  font-weight: 900;
+  padding: 3px 9px;
+  border-radius: 999px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+}

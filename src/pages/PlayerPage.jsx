@@ -338,7 +338,7 @@ export default function PlayerPage() {
                     const isPlayed = !q || playedIds.includes(q.id);
                     return (
                       <div key={pts} className={`player-point-cell ${isPlayed ? 'played' : ''}`}>
-                        {!isPlayed ? pts : ''}
+                        {q ? pts : ''}
                       </div>
                     );
                   })}
@@ -351,51 +351,49 @@ export default function PlayerPage() {
 
       {/* Alle Mitspieler / Teams unten mit Profilbild, Punkten & Kasten-Highlight */}
       <section className="player-scoreboard-strip">
-        {room.is_team_mode
-          ? activeTeams.map((team) => {
-              const isTurn = team.teamNumber === room.active_team;
-              return (
-                <div
-                  key={team.teamNumber}
-                  className={`player-mini-card ${isTurn ? 'active-turn' : ''}`}
-                >
-                  <div className="player-mini-name">
-                    {isTurn ? '🎯 ' : ''}Team {team.teamNumber}
-                  </div>
-                  <div style={{ fontSize: '0.72rem', color: '#cbd5e1' }}>
-                    {team.members.map((m) => m.name).join(' & ')}
-                  </div>
-                  <div className={`player-mini-score ${team.score < 0 ? 'negative' : ''}`}>
-                    {team.score}
-                  </div>
-                </div>
-              );
-            })
-          : allPlayers.map((p) => {
-              const isTurn = p.id === room.active_player_id;
-              return (
-                <div
-                  key={p.id}
-                  className={`player-mini-card ${isTurn ? 'active-turn' : ''}`}
-                >
-                  <div className="player-mini-top">
-                    {p.avatar_url ? (
-                      <img src={p.avatar_url} alt="" className="player-mini-avatar" />
-                    ) : (
-                      <div className="player-mini-avatar">{p.name.charAt(0).toUpperCase()}</div>
-                    )}
-                    <span className="player-mini-name">
-                      {isTurn ? '🎯 ' : ''}
-                      {p.name}
-                    </span>
-                  </div>
-                  <div className={`player-mini-score ${p.score < 0 ? 'negative' : ''}`}>
-                    {p.score}
-                  </div>
-                </div>
-              );
-            })}
-      </section>
+     {room.is_team_mode
+       ? activeTeams.map((team) => {
+           const isTurn = team.teamNumber === room.active_team;
+           const leadAvatar = team.members.find((m) => m.avatar_url)?.avatar_url;
+           return (
+             <div
+               key={team.teamNumber}
+               className={`player-mini-card cam-style ${isTurn ? 'active-turn' : ''}`}
+             >
+               {leadAvatar ? (
+                 <img src={leadAvatar} alt="" className="cam-bg-avatar" />
+               ) : (
+                 <div className="cam-bg-fallback" style={{ fontSize: '2rem' }}>T{team.teamNumber}</div>
+               )}
+               <div className="cam-gradient-overlay" />
+               <div className="player-mini-pill">
+                 T{team.teamNumber}: {team.score}
+               </div>
+             </div>
+           );
+         })
+       : allPlayers.map((p) => {
+           const isTurn = p.id === room.active_player_id;
+           return (
+             <div
+               key={p.id}
+               className={`player-mini-card cam-style ${isTurn ? 'active-turn' : ''}`}
+             >
+               {p.avatar_url ? (
+                 <img src={p.avatar_url} alt={p.name} className="cam-bg-avatar" />
+               ) : (
+                 <div className="cam-bg-fallback" style={{ fontSize: '2rem' }}>
+                   {p.name.charAt(0).toUpperCase()}
+                 </div>
+               )}
+               <div className="cam-gradient-overlay" />
+               <div className="player-mini-pill">
+                 {p.name}: {p.score}
+               </div>
+             </div>
+           );
+         })}
+   </section>
 
       <footer className="player-footer-hint">
         {room.status === 'finished' ? (
