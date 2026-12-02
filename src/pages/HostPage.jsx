@@ -204,25 +204,41 @@ export default function HostPage() {
     });
   }
 
-  // --- GEMEINSAMER BOARD-BUILDER & MIXER (ALLE KATEGORIEN FÜR BEIDE BOARDS) ---
+  // --- GEMEINSAMER BOARD-BUILDER & MIXER (OHNE DOPPLUNG ZWISCHEN BOARD 1 & 2) ---
   function getSelectedIdsForBoard(bNum) {
     const raw = bNum === 1 ? room?.board1_category_ids : room?.board2_category_ids;
-    if (raw && raw.length > 0) return raw;
-    return bNum === 1
-      ? categories.slice(0, 6).map((c) => c.id)
-      : categories.slice(6, 12).map((c) => c.id);
+    if (raw && raw.length > 0) {
+      return raw.filter((id) => categories.some((c) => c.id === id));
+    }
+    if (bNum === 1) {
+      return categories.slice(0, 6).map((c) => c.id);
+    }
+    const b1Ids = getSelectedIdsForBoard(1);
+    return categories
+      .filter((c) => !b1Ids.includes(c.id))
+      .slice(0, 6)
+      .map((c) => c.id);
   }
 
   async function updateSelectedBoardCategories(bNum, newIds) {
     const field = bNum === 1 ? 'board1_category_ids' : 'board2_category_ids';
-    const { data } = await supabase.from('rooms').update({ [field]: newIds }).eq('id', room.id).select().single();
+    const { data } = await supabase
+      .from('rooms')
+      .update({ [field]: newIds })
+      .eq('id', room.id)
+      .select()
+      .single();
     if (data) setRoom(data);
   }
 
   async function toggleCategoryInBoard(bNum, catId) {
     const current = getSelectedIdsForBoard(bNum);
+    const otherBoardIds = getSelectedIdsForBoard(bNum === 1 ? 2 : 1);
+
     if (current.includes(catId)) {
       await updateSelectedBoardCategories(bNum, current.filter((id) => id !== catId));
+    } else if (otherBoardIds.includes(catId)) {
+      alert(`Diese Kategorie ist bereits auf Board ${bNum === 1 ? 2 : 1} aktiv! Entferne sie dort zuerst.`);
     } else if (current.length < 6) {
       await updateSelectedBoardCategories(bNum, [...current, catId]);
     } else {
@@ -233,13 +249,10 @@ export default function HostPage() {
   async function swapSingleCategory(bNum, oldCatId) {
     const current = getSelectedIdsForBoard(bNum);
     const otherBoardIds = getSelectedIdsForBoard(bNum === 1 ? 2 : 1);
-    // Bevorzuge Kategorien, die weder auf diesem noch auf dem anderen Board liegen
-    let pool = categories.filter((c) => !current.includes(c.id) && !otherBoardIds.includes(c.id));
+
+    const pool = categories.filter((c) => !current.includes(c.id) && !otherBoardIds.includes(c.id));
     if (pool.length === 0) {
-      pool = categories.filter((c) => !current.includes(c.id));
-    }
-    if (pool.length === 0) {
-      alert('Keine weiteren ungenutzten Kategorien vorhanden!');
+      alert('Keine weiteren freien Kategorien verfügbar, die nicht schon auf Board 1 oder 2 liegen!');
       return;
     }
     const randomReplacement = pool[Math.floor(Math.random() * pool.length)];
@@ -249,10 +262,8 @@ export default function HostPage() {
 
   async function shuffleEntireBoard(bNum) {
     const otherBoardIds = getSelectedIdsForBoard(bNum === 1 ? 2 : 1);
-    let pool = categories.filter((c) => !otherBoardIds.includes(c.id));
-    if (pool.length < 6) {
-      pool = [...categories];
-    }
+    const pool = categories.filter((c) => !otherBoardIds.includes(c.id));
+
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [pool[i], pool[j]] = [pool[j], pool[i]];
@@ -794,7 +805,7 @@ export default function HostPage() {
         </div>
       </header>
 
-      {/* TAB 2: GEMEINSAMER BOARD-BUILDER FÜR BOARD 1 & BOARD 2 */}
+      {/* TAB 2: GEMEINSAMER BOARD-BUILDER (OHNE DOPPLUNG ZWISCHEN BOARD 1 & 2) */}
       {activeTab === 'builder' ? (
         <div className="builder-container">
           <div className="builder-header-bar">
@@ -846,28 +857,27 @@ export default function HostPage() {
             })}
           </div>
 
-          <h3>Alle verfügbaren Kategorien (für beide Boards nutzbar):</h3>
+          <h3>Verfügbare Kategorien für Board {builderBoard} (ohne Board-{builderBoard === 1 ? 2 : 1}-Kategorien):</h3>
           <div className="pool-grid">
-            {categories.map((cat) => {
-              const isSelected = builderSelectedIds.includes(cat.id);
-              const isOnOtherBoard = otherBoardSelectedIds.includes(cat.id);
-              const qCount = questions.filter((q) => q.category_id === cat.id).length;
-              return (
-                <div
-                  key={cat.id}
-                  className={`pool-item ${isSelected ? 'selected' : ''}`}
-                  onClick={() => toggleCategoryInBoard(builderBoard, cat.id)}
-                >
-                  <div>
-                    <strong>{cat.title}</strong>
-                    <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
-                      {qCount} Fragen {isOnOtherBoard ? `· auch auf Board ${builderBoard === 1 ? 2 : 1}` : ''}
+            {categories
+              .filter((cat) => !otherBoardSelectedIds.includes(cat.id))
+              .map((cat) => {
+                const isSelected = builderSelectedIds.includes(cat.id);
+                const qCount = questions.filter((q) => q.category_id === cat.id).length;
+                return (
+                  <div
+                    key={cat.id}
+                    className={`pool-item ${isSelected ? 'selected' : ''}`}
+                    onClick={() => toggleCategoryInBoard(builderBoard, cat.id)}
+                  >
+                    <div>
+                      <strong>{cat.title}</strong>
+                      <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>{qCount} Fragen</div>
                     </div>
+                    <span>{isSelected ? '✅ Aktiv' : '+ Wählen'}</span>
                   </div>
-                  <span>{isSelected ? '✅ Aktiv' : '+ Wählen'}</span>
-                </div>
-              );
-            })}
+                );
+              })}
           </div>
         </div>
       ) : activeTab === 'editor' ? (
