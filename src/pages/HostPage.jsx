@@ -653,19 +653,32 @@ export default function HostPage() {
   async function handleAddCategory(e) {
     e.preventDefault();
     if (!catTitle.trim()) return;
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('categories')
       .insert({ title: catTitle.trim(), board_number: 1, sort_order: categories.length })
       .select()
       .single();
+
+    if (error) {
+      alert('Fehler beim Anlegen der Kategorie: ' + error.message);
+      return;
+    }
+
     setCatTitle('');
-    if (data) setSelectedCatId(data.id);
-    fetchQuestionsAndCategories();
+    if (data) {
+      setCategories((prev) => [...prev, data]);
+      setSelectedCatId(data.id);
+    }
+    await fetchQuestionsAndCategories();
   }
 
   async function handleDeleteCategory(catId) {
-    await supabase.from('categories').delete().eq('id', catId);
-    fetchQuestionsAndCategories();
+    const { error } = await supabase.from('categories').delete().eq('id', catId);
+    if (error) {
+      alert('Fehler beim Löschen der Kategorie: ' + error.message);
+      return;
+    }
+    await fetchQuestionsAndCategories();
   }
 
   async function handleQuestionImageUpload(e) {
@@ -693,23 +706,50 @@ export default function HostPage() {
 
   async function handleAddQuestion(e) {
     e.preventDefault();
-    if (!selectedCatId || !questionText.trim() || !answerText.trim()) return;
-    await supabase.from('questions').insert({
-      category_id: selectedCatId,
-      points: Number(points),
-      question_text: questionText.trim(),
-      answer_text: answerText.trim(),
-      image_url: imageUrl.trim() || null,
-    });
+    const targetCategoryId = selectedCatId || categories[0]?.id;
+    if (!targetCategoryId) {
+      alert('Bitte lege zuerst eine Kategorie an!');
+      return;
+    }
+    if (!questionText.trim() || !answerText.trim()) {
+      alert('Bitte Frage und richtige Antwort ausfüllen!');
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from('questions')
+      .insert({
+        category_id: targetCategoryId,
+        points: Number(points),
+        question_text: questionText.trim(),
+        answer_text: answerText.trim(),
+        image_url: imageUrl.trim() || null,
+      })
+      .select()
+      .single();
+
+    if (error) {
+      alert('Fehler beim Speichern der Frage: ' + error.message);
+      return;
+    }
+
+    if (data) {
+      setQuestions((prev) => [...prev, data]);
+    }
     setQuestionText('');
     setAnswerText('');
     setImageUrl('');
-    fetchQuestionsAndCategories();
+    await fetchQuestionsAndCategories();
   }
 
   async function handleDeleteQuestion(id) {
-    await supabase.from('questions').delete().eq('id', id);
-    fetchQuestionsAndCategories();
+    const { error } = await supabase.from('questions').delete().eq('id', id);
+    if (error) {
+      alert('Fehler beim Löschen der Frage: ' + error.message);
+      return;
+    }
+    setQuestions((prev) => prev.filter((q) => q.id !== id));
+    await fetchQuestionsAndCategories();
   }
 
   if (!room) return <div className="host-layout">Lade Raum {code}...</div>;
