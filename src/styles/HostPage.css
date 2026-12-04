@@ -1036,3 +1036,64 @@ body {
     justify-content: flex-end;
   }
 }
+
+/* --- FIX: KOMPAKTE RECHTECKIGE SPIELER-CAMS & GRÖSSERE HOST-CAM --- */
+.board-wrapper {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding-top: 8px;
+}
+
+.board-top-bar-cams {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.host-cam-corner-card {
+  width: 260px !important;
+  height: 162px !important;
+  border-radius: 18px !important;
+  border: 3px solid #38bdf8 !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65) !important;
+}
+
+.host-cam-badge {
+  bottom: 10px !important;
+  font-size: 0.82rem !important;
+  padding: 4px 14px !important;
+}
+
+/* Unten: Zentrierte Reihe aus schönen, abgerundeten Cam-Kacheln (nie langgezogen!) */
+.scoreboard-bar {
+  display: flex !important;
+  justify-content: center !important;
+  align-items: center !important;
+  flex-wrap: wrap !important;
+  gap: 18px !important;
+  padding: 14px 20px !important;
+}
+
+.player-score-card.cam-style {
+  flex: 0 0 225px !important;
+  width: 225px !important;
+  max-width: 225px !important;
+  height: 152px !important;
+  border-radius: 18px !important;
+  border-width: 3px !important;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55) !important;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease !important;
+}
+
+.cam-name-pill {
+  bottom: 10px !important;
+  font-size: 0.85rem !important;
+  padding: 4px 14px !important;
+  max-width: 90%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

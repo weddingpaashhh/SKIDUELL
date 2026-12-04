@@ -608,3 +608,90 @@
     justify-content: flex-end;
   }
 }
+
+/* --- FIX: BREITES PC-LAYOUT, GRÖSSERE HOST-CAM & KOMPAKTE SPIELER-KACHELN --- */
+@media (min-width: 901px) {
+  .player-container {
+    max-width: 1380px !important;
+    width: 96vw !important;
+    margin: 0 auto !important;
+    padding: 14px 24px !important;
+  }
+
+  .player-board-section {
+    width: 100% !important;
+  }
+
+  .player-board-scroll {
+    width: 100% !important;
+    overflow: visible !important;
+  }
+
+  .player-jeopardy-grid {
+    width: 100% !important;
+    min-width: 0 !important;
+    grid-template-columns: repeat(6, 1fr) !important;
+    gap: 10px !important;
+  }
+
+  .player-cat-cell {
+    min-height: 54px !important;
+    font-size: 0.9rem !important;
+    border-radius: 12px !important;
+  }
+
+  .player-point-cell {
+    height: 52px !important;
+    font-size: 1.25rem !important;
+    border-radius: 12px !important;
+  }
+
+  .board-top-bar-cams {
+    margin-bottom: 16px !important;
+  }
+
+  .host-cam-corner-card {
+    width: 250px !important;
+    height: 156px !important;
+    border-radius: 18px !important;
+    border: 3px solid #38bdf8 !important;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65) !important;
+  }
+
+  .host-cam-badge {
+    bottom: 9px !important;
+    font-size: 0.8rem !important;
+    padding: 3px 13px !important;
+  }
+
+  /* Unten auf PC: Schöne kompakte Cam-Kacheln statt langgezogener Balken */
+  .player-scoreboard-strip {
+    display: flex !important;
+    justify-content: center !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    gap: 16px !important;
+    padding: 12px 0 !important;
+    overflow: visible !important;
+  }
+
+  .player-mini-card.cam-style {
+    flex: 0 0 215px !important;
+    width: 215px !important;
+    max-width: 215px !important;
+    height: 146px !important;
+    border-radius: 18px !important;
+    border-width: 3px !important;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55) !important;
+  }
+
+  .player-mini-pill {
+    bottom: 9px !important;
+    font-size: 0.82rem !important;
+    padding: 4px 12px !important;
+    max-width: 90%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
