@@ -182,7 +182,7 @@ function SnakeGame() {
 }
 
 // ==========================================
-// 2. MINI-GAME: FLAPPY BIRD
+// 2. MINI-GAME: FLAPPY BIRD (Delta-Time Physik, 60Hz–240Hz identisch!)
 // ==========================================
 function FlappyBirdGame() {
   const canvasRef = useRef(null);
@@ -191,42 +191,37 @@ function FlappyBirdGame() {
   const [gameState, setGameState] = useState('idle'); // 'idle' | 'playing' | 'gameover'
 
   const stateRef = useRef({
-    birdY: 130,
+    birdY: 140,
     velocity: 0,
     pipes: [],
-    frame: 0,
+    spawnTimer: 0,
     score: 0,
     status: 'idle',
+    deadAt: 0,
   });
 
   const flap = useCallback(() => {
     const s = stateRef.current;
-    if (s.status === 'idle') {
+    // Kurzer Cooldown (350ms) nach GameOver, damit man sich nicht versehentlich sofort neu startet
+    if (s.status === 'gameover' && Date.now() - s.deadAt < 350) return;
+
+    if (s.status === 'idle' || s.status === 'gameover') {
       s.status = 'playing';
-      s.birdY = 130;
-      s.velocity = -5.6;
+      s.birdY = 140;
+      s.velocity = -275; // Sprungimpuls in px/s
       s.pipes = [];
-      s.frame = 0;
+      s.spawnTimer = 0.6; // Erste Röhre kommt nach kurzer Eingewöhnung
       s.score = 0;
       setScore(0);
       setGameState('playing');
     } else if (s.status === 'playing') {
-      s.velocity = -5.6;
-    } else if (s.status === 'gameover') {
-      s.status = 'playing';
-      s.birdY = 130;
-      s.velocity = -5.6;
-      s.pipes = [];
-      s.frame = 0;
-      s.score = 0;
-      setScore(0);
-      setGameState('playing');
+      s.velocity = -275;
     }
   }, []);
 
   useEffect(() => {
     const handleKey = (e) => {
-      if (e.code === 'Space' || e.key === 'ArrowUp' || e.key === 'w') {
+      if (e.code === 'Space' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
         e.preventDefault();
         flap();
       }
@@ -239,15 +234,22 @@ function FlappyBirdGame() {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
-    const W = 260;
-    const H = 260;
-    const BIRD_X = 60;
+    const W = 280;
+    const H = 280;
+    const BIRD_X = 68;
     const BIRD_R = 11;
-    const PIPE_W = 38;
-    const GAP = 88;
+    const PIPE_W = 40;
+    const GAP = 104;
+    const GRAVITY = 760; // px/s² (sanfte, kontrollierbare Flugkurve)
+    const PIPE_SPEED = 118; // px/s
 
     let animId;
-    const loop = () => {
+    let lastTime = performance.now();
+
+    const loop = (now) => {
+      const dt = Math.min((now - lastTime) / 1000, 0.05); // Delta-Time in Sekunden (cap auf 50ms)
+      lastTime = now;
+
       const s = stateRef.current;
 
       // Hintergrund
@@ -256,7 +258,8 @@ function FlappyBirdGame() {
 
       // Dezentes Raster
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.06)';
-      for (let gx = 0; gx < W; gx += 26) {
+      ctx.lineWidth = 1;
+      for (let gx = 0; gx < W; gx += 28) {
         ctx.beginPath();
         ctx.moveTo(gx, 0);
         ctx.lineTo(gx, H);
@@ -264,20 +267,26 @@ function FlappyBirdGame() {
       }
 
       if (s.status === 'playing') {
-        s.frame += 1;
-        s.velocity += 0.32;
-        s.birdY += s.velocity;
+        s.velocity += GRAVITY * dt;
+        s.birdY += s.velocity * dt;
 
-        if (s.frame % 95 === 0) {
-          const topH = 34 + Math.random() * (H - GAP - 78);
+        // Decke sanft abfangen statt sofortigem Tod
+        if (s.birdY - BIRD_R < 0) {
+          s.birdY = BIRD_R;
+          s.velocity = 0;
+        }
+
+        s.spawnTimer += dt;
+        if (s.spawnTimer >= 1.65) {
+          s.spawnTimer = 0;
+          const topH = 34 + Math.random() * (H - GAP - 76);
           s.pipes.push({ x: W, topH, passed: false });
         }
 
         for (let i = s.pipes.length - 1; i >= 0; i--) {
           const p = s.pipes[i];
-          p.x -= 2.2;
+          p.x -= PIPE_SPEED * dt;
 
-          // Punkt zählen
           if (!p.passed && p.x + PIPE_W < BIRD_X) {
             p.passed = true;
             s.score += 1;
@@ -289,12 +298,13 @@ function FlappyBirdGame() {
             }
           }
 
-          // Kollision prüfen
-          const inX = BIRD_X + BIRD_R - 2 > p.x && BIRD_X - BIRD_R + 2 < p.x + PIPE_W;
-          const hitTop = s.birdY - BIRD_R + 2 < p.topH;
-          const hitBot = s.birdY + BIRD_R - 2 > p.topH + GAP;
+          // Faire Hitbox mit 3px Toleranz
+          const inX = BIRD_X + BIRD_R - 3 > p.x && BIRD_X - BIRD_R + 3 < p.x + PIPE_W;
+          const hitTop = s.birdY - BIRD_R + 3 < p.topH;
+          const hitBot = s.birdY + BIRD_R - 3 > p.topH + GAP;
           if (inX && (hitTop || hitBot)) {
             s.status = 'gameover';
+            s.deadAt = Date.now();
             setGameState('gameover');
           }
 
@@ -303,12 +313,14 @@ function FlappyBirdGame() {
           }
         }
 
-        if (s.birdY + BIRD_R > H || s.birdY - BIRD_R < 0) {
+        // Boden-Kollision
+        if (s.birdY + BIRD_R > H) {
           s.status = 'gameover';
+          s.deadAt = Date.now();
           setGameState('gameover');
         }
       } else if (s.status === 'idle') {
-        s.birdY = 130 + Math.sin(Date.now() / 220) * 6;
+        s.birdY = 140 + Math.sin(now / 220) * 6;
       }
 
       // Röhren zeichnen
@@ -323,9 +335,14 @@ function FlappyBirdGame() {
         ctx.strokeRect(p.x, p.topH + GAP, PIPE_W, H - (p.topH + GAP));
       });
 
-      // Vogel zeichnen
+      // Vogel mit leichter Neigung je nach Geschwindigkeit
+      ctx.save();
+      ctx.translate(BIRD_X, s.birdY);
+      const angle = s.status === 'playing' ? Math.max(-0.45, Math.min(0.65, s.velocity / 450)) : 0;
+      ctx.rotate(angle);
+
       ctx.beginPath();
-      ctx.arc(BIRD_X, s.birdY, BIRD_R, 0, Math.PI * 2);
+      ctx.arc(0, 0, BIRD_R, 0, Math.PI * 2);
       ctx.fillStyle = '#facc15';
       ctx.fill();
       ctx.lineWidth = 2;
@@ -334,9 +351,10 @@ function FlappyBirdGame() {
 
       // Auge
       ctx.beginPath();
-      ctx.arc(BIRD_X + 4, s.birdY - 3, 2.2, 0, Math.PI * 2);
+      ctx.arc(4, -3, 2.2, 0, Math.PI * 2);
       ctx.fillStyle = '#090d16';
       ctx.fill();
+      ctx.restore();
 
       animId = requestAnimationFrame(loop);
     };
@@ -356,18 +374,18 @@ function FlappyBirdGame() {
       </div>
 
       <div
-        style={{ position: 'relative', width: '260px', height: '260px', borderRadius: '10px', overflow: 'hidden', border: '1px solid rgba(56, 189, 248, 0.28)', cursor: 'pointer' }}
+        style={{ position: 'relative', width: '280px', height: '280px', borderRadius: '10px', overflow: 'hidden', border: '1px solid rgba(56, 189, 248, 0.28)', cursor: 'pointer', touchAction: 'manipulation' }}
         onPointerDown={(e) => {
           e.preventDefault();
           flap();
         }}
       >
-        <canvas ref={canvasRef} width={260} height={260} style={{ display: 'block' }} />
+        <canvas ref={canvasRef} width={280} height={280} style={{ display: 'block' }} />
 
         {gameState === 'idle' && (
           <div className="snake-overlay" style={{ background: 'rgba(2, 6, 23, 0.55)' }}>
-            <div style={{ fontWeight: 800, color: '#f8fafc', fontSize: '0.95rem' }}>Tippen / Leertaste</div>
-            <div style={{ fontSize: '0.78rem', color: '#cbd5e1' }}>zum Starten</div>
+            <div style={{ fontWeight: 800, color: '#f8fafc', fontSize: '0.95rem' }}>Klicken / Leertaste</div>
+            <div style={{ fontSize: '0.78rem', color: '#cbd5e1' }}>zum Abheben</div>
           </div>
         )}
 
@@ -431,7 +449,7 @@ function createMinesweeperBoard() {
 function MinesweeperGame() {
   const [board, setBoard] = useState(createMinesweeperBoard);
   const [flagMode, setFlagMode] = useState(false);
-  const [status, setStatus] = useState('playing'); // 'playing' | 'won' | 'lost'
+  const [status, setStatus] = useState('playing');
 
   const reset = () => {
     setBoard(createMinesweeperBoard());
@@ -469,7 +487,6 @@ function MinesweeperGame() {
         return next;
       }
 
-      // Flood-Fill für 0er-Felder
       const stack = [idx];
       while (stack.length > 0) {
         const cur = stack.pop();
@@ -513,7 +530,6 @@ function MinesweeperGame() {
             type="button"
             className={flagMode ? 'lobby-play-btn' : 'lobby-mini-btn'}
             onClick={() => setFlagMode((f) => !f)}
-            title="Flaggen-Modus für Touch"
           >
             {flagMode ? '🚩 Flagge AN' : '⛏️ Aufdecken'}
           </button>
@@ -562,96 +578,143 @@ function MinesweeperGame() {
 }
 
 // ==========================================
-// 4. MINI-GAME: MINI-SUDOKU (6x6 Schnellrunde)
+// 4. GROSSES 9x9 SUDOKU MIT ZUFALLS-GENERATOR
 // ==========================================
-const SUDOKU_PUZZLES = [
-  {
-    puzzle: [
-      0, 2, 0, 4, 0, 6,
-      4, 0, 6, 0, 2, 0,
-      0, 3, 0, 5, 0, 1,
-      5, 0, 1, 0, 3, 0,
-      0, 4, 0, 6, 0, 2,
-      6, 0, 2, 0, 4, 0,
-    ],
-    solution: [
-      1, 2, 3, 4, 5, 6,
-      4, 5, 6, 1, 2, 3,
-      2, 3, 4, 5, 6, 1,
-      5, 6, 1, 2, 3, 4,
-      3, 4, 5, 6, 1, 2,
-      6, 1, 2, 3, 4, 5,
-    ],
-  },
-  {
-    puzzle: [
-      2, 0, 4, 0, 6, 0,
-      0, 6, 0, 2, 0, 4,
-      3, 0, 5, 0, 1, 0,
-      0, 1, 0, 3, 0, 5,
-      4, 0, 6, 0, 2, 0,
-      0, 2, 0, 4, 0, 6,
-    ],
-    solution: [
-      2, 3, 4, 5, 6, 1,
-      5, 6, 1, 2, 3, 4,
-      3, 4, 5, 6, 1, 2,
-      6, 1, 2, 3, 4, 5,
-      4, 5, 6, 1, 2, 3,
-      1, 2, 3, 4, 5, 6,
-    ],
-  },
+const BASE_9X9_SOLUTION = [
+  [5, 3, 4, 6, 7, 8, 9, 1, 2],
+  [6, 7, 2, 1, 9, 5, 3, 4, 8],
+  [1, 9, 8, 3, 4, 2, 5, 6, 7],
+  [8, 5, 9, 7, 6, 1, 4, 2, 3],
+  [4, 2, 6, 8, 5, 3, 7, 9, 1],
+  [7, 1, 3, 9, 2, 4, 8, 5, 6],
+  [9, 6, 1, 5, 3, 7, 2, 8, 4],
+  [2, 8, 7, 4, 1, 9, 6, 3, 5],
+  [3, 4, 5, 2, 8, 6, 1, 7, 9],
 ];
 
-function MiniSudokuGame() {
-  const [puzzleIdx, setPuzzleIdx] = useState(0);
-  const current = SUDOKU_PUZZLES[puzzleIdx];
-  const [values, setValues] = useState(() => [...current.puzzle]);
+function shuffleArray(arr) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function generateSudoku9x9(emptyCount = 46) {
+  // 1. Ziffern 1-9 zufällig permutieren
+  const digits = shuffleArray([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  let grid = BASE_9X9_SOLUTION.map((row) => row.map((val) => digits[val - 1]));
+
+  // 2. Zeilen innerhalb der 3er-Blöcke mischen
+  const rowOrder = [
+    ...shuffleArray([0, 1, 2]),
+    ...shuffleArray([3, 4, 5]),
+    ...shuffleArray([6, 7, 8]),
+  ];
+  grid = rowOrder.map((r) => grid[r]);
+
+  // 3. Spalten innerhalb der 3er-Blöcke mischen
+  const colOrder = [
+    ...shuffleArray([0, 1, 2]),
+    ...shuffleArray([3, 4, 5]),
+    ...shuffleArray([6, 7, 8]),
+  ];
+  grid = grid.map((row) => colOrder.map((c) => row[c]));
+
+  const solution = grid.flat();
+  const puzzle = [...solution];
+
+  // 4. Zufällige Felder leeren (40 = Leicht, 47 = Mittel, 54 = Schwer)
+  const indicesToClear = shuffleArray(Array.from({ length: 81 }, (_, i) => i)).slice(0, emptyCount);
+  indicesToClear.forEach((idx) => {
+    puzzle[idx] = 0;
+  });
+
+  return { puzzle, solution };
+}
+
+function Sudoku9x9Game() {
+  const [difficulty, setDifficulty] = useState(46); // 40 = Leicht, 46 = Mittel, 53 = Schwer
+  const [boardData, setBoardData] = useState(() => generateSudoku9x9(46));
+  const [values, setValues] = useState(() => [...boardData.puzzle]);
   const [selectedIdx, setSelectedIdx] = useState(null);
 
-  const nextPuzzle = () => {
-    const next = (puzzleIdx + 1) % SUDOKU_PUZZLES.length;
-    setPuzzleIdx(next);
-    setValues([...SUDOKU_PUZZLES[next].puzzle]);
+  const startNewGame = useCallback((diff = difficulty) => {
+    const fresh = generateSudoku9x9(diff);
+    setBoardData(fresh);
+    setValues([...fresh.puzzle]);
     setSelectedIdx(null);
-  };
+  }, [difficulty]);
 
-  const handleInputNumber = (num) => {
+  const handleInputNumber = useCallback((num) => {
     if (selectedIdx === null) return;
-    if (current.puzzle[selectedIdx] !== 0) return; // Vorgegebene Zahl nicht überschreiben
+    if (boardData.puzzle[selectedIdx] !== 0) return;
     setValues((prev) => {
       const copy = [...prev];
       copy[selectedIdx] = num;
       return copy;
     });
-  };
+  }, [selectedIdx, boardData.puzzle]);
 
-  const isSolved = values.every((v, i) => v === current.solution[i]);
+  // Tastatur-Support (Zahlen 1-9 und Backspace/Delete)
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key >= '1' && e.key <= '9') {
+        handleInputNumber(Number(e.key));
+      } else if (e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') {
+        handleInputNumber(0);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [handleInputNumber]);
+
+  const isSolved = values.every((v, i) => v === boardData.solution[i]);
+  const selectedVal = selectedIdx !== null ? values[selectedIdx] : 0;
 
   return (
-    <div className="lobby-snake-card">
+    <div className="lobby-snake-card sudoku-wide-card">
       <div className="lobby-snake-header">
-        <span>🔢 6×6 Mini-Sudoku</span>
-        <button type="button" className="lobby-mini-btn" onClick={nextPuzzle}>
-          🔄 Neu
-        </button>
+        <span>🔢 9×9 Sudoku</span>
+        <div style={{ display: 'flex', gap: '4px' }}>
+          {[
+            { label: 'Leicht', empty: 40 },
+            { label: 'Mittel', empty: 46 },
+            { label: 'Schwer', empty: 53 },
+          ].map((lvl) => (
+            <button
+              key={lvl.label}
+              type="button"
+              className={difficulty === lvl.empty ? 'lobby-play-btn' : 'lobby-mini-btn'}
+              style={{ fontSize: '0.72rem', padding: '3px 7px' }}
+              onClick={() => {
+                setDifficulty(lvl.empty);
+                startNewGame(lvl.empty);
+              }}
+            >
+              {lvl.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div style={{ position: 'relative' }}>
-        <div className="sudoku-grid">
+        <div className="sudoku9-grid">
           {values.map((val, idx) => {
-            const isFixed = current.puzzle[idx] !== 0;
-            const isWrong = !isFixed && val !== 0 && val !== current.solution[idx];
-            const row = Math.floor(idx / 6);
-            const col = idx % 6;
-            const blockBorderRight = col === 2;
-            const blockBorderBottom = row === 1 || row === 3;
+            const isFixed = boardData.puzzle[idx] !== 0;
+            const isWrong = !isFixed && val !== 0 && val !== boardData.solution[idx];
+            const isSameNumber = selectedVal !== 0 && val === selectedVal;
+            const row = Math.floor(idx / 9);
+            const col = idx % 9;
+            const blockRight = col === 2 || col === 5;
+            const blockBottom = row === 2 || row === 5;
 
             return (
               <button
                 key={idx}
                 type="button"
-                className={`sudoku-cell ${isFixed ? 'fixed' : ''} ${selectedIdx === idx ? 'selected' : ''} ${isWrong ? 'wrong' : ''} ${blockBorderRight ? 'b-right' : ''} ${blockBorderBottom ? 'b-bottom' : ''}`}
+                className={`sudoku9-cell ${isFixed ? 'fixed' : ''} ${selectedIdx === idx ? 'selected' : ''} ${isSameNumber && selectedIdx !== idx ? 'same-num' : ''} ${isWrong ? 'wrong' : ''} ${blockRight ? 'b-right' : ''} ${blockBottom ? 'b-bottom' : ''}`}
                 onClick={() => setSelectedIdx(idx)}
               >
                 {val !== 0 ? val : ''}
@@ -662,21 +725,21 @@ function MiniSudokuGame() {
 
         {isSolved && (
           <div className="snake-overlay">
-            <div style={{ fontWeight: 900, fontSize: '1.1rem', color: '#22c55e' }}>🎉 Gelöst!</div>
-            <button type="button" className="btn-primary" style={{ padding: '7px 16px', fontSize: '0.85rem' }} onClick={nextPuzzle}>
-              Nächstes Rätsel
+            <div style={{ fontWeight: 900, fontSize: '1.15rem', color: '#22c55e' }}>🎉 Sudoku gelöst!</div>
+            <button type="button" className="btn-primary" style={{ padding: '7px 16px', fontSize: '0.85rem' }} onClick={() => startNewGame(difficulty)}>
+              Neues Sudoku
             </button>
           </div>
         )}
       </div>
 
-      <div className="sudoku-numpad">
-        {[1, 2, 3, 4, 5, 6].map((n) => (
-          <button key={n} type="button" className="sudoku-num-btn" onClick={() => handleInputNumber(n)}>
+      <div className="sudoku9-numpad">
+        {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
+          <button key={n} type="button" className="sudoku9-num-btn" onClick={() => handleInputNumber(n)}>
             {n}
           </button>
         ))}
-        <button type="button" className="sudoku-num-btn" onClick={() => handleInputNumber(0)} title="Löschen">
+        <button type="button" className="sudoku9-num-btn" onClick={() => handleInputNumber(0)} title="Feld leeren">
           ⌫
         </button>
       </div>
@@ -688,7 +751,7 @@ function MiniSudokuGame() {
 // HAUPTKOMPONENTE: LOBBY WAITING ROOM
 // ==========================================
 export default function LobbyWaitingRoom({ isTeamMode, myTeam, playerCount }) {
-  const [selectedGame, setSelectedGame] = useState('snake'); // 'snake' | 'flappy' | 'minesweeper' | 'sudoku'
+  const [selectedGame, setSelectedGame] = useState('snake');
 
   const [trackIndex, setTrackIndex] = useState(() => Math.floor(Math.random() * LOBBY_TRACKS.length));
   const [isPlaying, setIsPlaying] = useState(false);
@@ -840,7 +903,7 @@ export default function LobbyWaitingRoom({ isTeamMode, myTeam, playerCount }) {
       {selectedGame === 'snake' && <SnakeGame />}
       {selectedGame === 'flappy' && <FlappyBirdGame />}
       {selectedGame === 'minesweeper' && <MinesweeperGame />}
-      {selectedGame === 'sudoku' && <MiniSudokuGame />}
+      {selectedGame === 'sudoku' && <Sudoku9x9Game />}
     </div>
   );
 }
