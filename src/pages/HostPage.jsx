@@ -543,8 +543,9 @@ export default function HostPage() {
     const stealer = players.find((p) => p.id === room.buzzed_player_id);
     const stealerTeam = stealer?.team_number || 1;
     const effectivePoints = activeQuestion.points * boardMultiplier;
+    const stealReward = Math.floor(effectivePoints / 2);
 
-    await updateTurnPoints(room.buzzed_player_id, stealerTeam, effectivePoints);
+    await updateTurnPoints(room.buzzed_player_id, stealerTeam, stealReward);
 
     if (stealer?.profile_id) {
       const { data: prof } = await supabase.from('profiles').select('steals_won').eq('id', stealer.profile_id).single();
@@ -832,6 +833,7 @@ export default function HostPage() {
   const sortedLeaderboard = [...players].sort((a, b) => b.score - a.score);
   const barColor = timerProgress > 50 ? '#22c55e' : timerProgress > 25 ? '#f59e0b' : '#ef4444';
   const modalEffectivePoints = activeQuestion ? activeQuestion.points * boardMultiplier : 0;
+  const halfEffectivePoints = Math.floor(modalEffectivePoints / 2);
 
   // Im Team-Modus nach Team sortieren, im Solo-Modus Reihenfolge beibehalten
   const displayPlayers = room.is_team_mode
@@ -1396,7 +1398,7 @@ export default function HostPage() {
                         Richtig (+{modalEffectivePoints})
                       </button>
                       <button className="btn-wrong" onClick={handlePrimaryWrong}>
-                        Falsch (-{Math.floor(modalEffectivePoints / 2)} & Steal)
+                        Falsch (-{halfEffectivePoints} & Steal)
                       </button>
                     </div>
                   </>
@@ -1439,10 +1441,10 @@ export default function HostPage() {
                     </div>
                     <div className="modal-actions">
                       <button className="btn-correct" onClick={handleStealCorrect}>
-                        Steal Richtig (+{modalEffectivePoints})
+                        Steal Richtig (+{halfEffectivePoints})
                       </button>
                       <button className="btn-wrong" onClick={handleStealWrong}>
-                        Steal Falsch (-{Math.floor(modalEffectivePoints / 2)})
+                        Steal Falsch (-{halfEffectivePoints})
                       </button>
                     </div>
                   </>
