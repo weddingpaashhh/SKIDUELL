@@ -610,16 +610,27 @@
 }
 
 /* --- FIX: BREITES PC-LAYOUT, GRÖSSERE HOST-CAM & KOMPAKTE SPIELER-KACHELN --- */
+/* --- FIX: VOLLE PC-BREITE, ZENTRIERTES BOARD & GROSSE CAMS --- */
 @media (min-width: 901px) {
   .player-container {
-    max-width: 1380px !important;
-    width: 96vw !important;
+    max-width: 1580px !important;
+    width: 97vw !important;
+    min-height: 100vh !important;
     margin: 0 auto !important;
-    padding: 14px 24px !important;
+    padding: 12px 24px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
   }
 
   .player-board-section {
     width: 100% !important;
+    flex: 1 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    gap: 14px !important;
+    padding: 8px 0 !important;
   }
 
   .player-board-scroll {
@@ -631,64 +642,67 @@
     width: 100% !important;
     min-width: 0 !important;
     grid-template-columns: repeat(6, 1fr) !important;
-    gap: 10px !important;
+    gap: 12px !important;
   }
 
   .player-cat-cell {
-    min-height: 54px !important;
-    font-size: 0.9rem !important;
+    min-height: 62px !important;
+    font-size: 1rem !important;
     border-radius: 12px !important;
   }
 
   .player-point-cell {
-    height: 52px !important;
-    font-size: 1.25rem !important;
+    height: 62px !important;
+    font-size: 1.45rem !important;
     border-radius: 12px !important;
   }
 
   .board-top-bar-cams {
-    margin-bottom: 16px !important;
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: flex-end !important;
+    margin-bottom: 0 !important;
   }
 
   .host-cam-corner-card {
-    width: 250px !important;
-    height: 156px !important;
+    width: 290px !important;
+    height: 178px !important;
     border-radius: 18px !important;
     border: 3px solid #38bdf8 !important;
-    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65) !important;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.7) !important;
   }
 
   .host-cam-badge {
-    bottom: 9px !important;
-    font-size: 0.8rem !important;
-    padding: 3px 13px !important;
+    bottom: 10px !important;
+    font-size: 0.85rem !important;
+    padding: 4px 14px !important;
   }
 
-  /* Unten auf PC: Schöne kompakte Cam-Kacheln statt langgezogener Balken */
+  /* Unten auf PC: Große, kompakte Cam-Kacheln */
   .player-scoreboard-strip {
     display: flex !important;
     justify-content: center !important;
     align-items: center !important;
     flex-wrap: wrap !important;
-    gap: 16px !important;
-    padding: 12px 0 !important;
+    gap: 18px !important;
+    padding: 12px 0 8px !important;
     overflow: visible !important;
   }
 
   .player-mini-card.cam-style {
-    flex: 0 0 215px !important;
-    width: 215px !important;
-    max-width: 215px !important;
-    height: 146px !important;
+    flex: 0 0 260px !important;
+    width: 260px !important;
+    max-width: 260px !important;
+    height: 172px !important;
     border-radius: 18px !important;
     border-width: 3px !important;
-    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55) !important;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.6) !important;
   }
 
   .player-mini-pill {
-    bottom: 9px !important;
-    font-size: 0.82rem !important;
-    padding: 4px 12px !important;
+    bottom: 10px !important;
+    font-size: 0.9rem !important;
+    padding: 5px 15px !important;
     max-width: 90%;
     overflow: hidden;
     text-overflow: ellipsis;
