@@ -833,7 +833,7 @@ export default function HostPage() {
   const barColor = timerProgress > 50 ? '#22c55e' : timerProgress > 25 ? '#f59e0b' : '#ef4444';
   const modalEffectivePoints = activeQuestion ? activeQuestion.points * boardMultiplier : 0;
 
-  // Im Team-Modus Spieler nach Team sortieren, damit Teamkollegen nebeneinander stehen
+  // Im Team-Modus nach Team sortieren, im Solo-Modus Reihenfolge beibehalten
   const displayPlayers = room.is_team_mode
     ? [...players].sort((a, b) => (a.team_number || 1) - (b.team_number || 1))
     : players;
@@ -1150,51 +1150,59 @@ export default function HostPage() {
           <p style={{ color: '#94a3b8', fontSize: '0.9rem' }}>
             {room.is_team_mode
               ? 'Weise jedem Spieler unten ein Team (T1–T4) zu. Jeder Spieler bekommt sein eigenes Cam-Kästchen mit Team-Farbrahmen!'
-              : 'Alle gejointen Spieler erscheinen hier live. Du kannst unerwünschte Spieler kicken oder oben das Board anpassen.'}
+              : 'Im Solo-Modus bekommt jeder Spieler automatisch seine eigene Farbe (bis zu 8 Farben).'}
           </p>
 
           <div className="host-lobby-players">
-            {players.map((p) => (
-              <div key={p.id} className="lobby-player-card">
-                <div className="lobby-player-header">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    {p.avatar_url ? (
-                      <img src={p.avatar_url} alt="" className="chip-avatar" />
-                    ) : (
-                      <div
-                        className="chip-avatar"
-                        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900, color: '#38bdf8' }}
-                      >
-                        {p.name.charAt(0).toUpperCase()}
-                      </div>
-                    )}
-                    <span>{p.name}</span>
+            {players.map((p, idx) => {
+              const soloColorNum = (idx % 8) + 1;
+              return (
+                <div key={p.id} className="lobby-player-card">
+                  <div className="lobby-player-header">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      {p.avatar_url ? (
+                        <img src={p.avatar_url} alt="" className="chip-avatar" />
+                      ) : (
+                        <div
+                          className="chip-avatar"
+                          style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900, color: '#38bdf8' }}
+                        >
+                          {p.name.charAt(0).toUpperCase()}
+                        </div>
+                      )}
+                      <span>{p.name}</span>
+                      {!room.is_team_mode && (
+                        <span className={`cam-team-badge team-bg-${soloColorNum}`} style={{ position: 'static' }}>
+                          #{soloColorNum}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      onClick={() => kickPlayer(p.id)}
+                      className="btn-delete-small"
+                      title="Spieler kicken"
+                    >
+                      ✕
+                    </button>
                   </div>
-                  <button
-                    onClick={() => kickPlayer(p.id)}
-                    className="btn-delete-small"
-                    title="Spieler kicken"
-                  >
-                    ✕
-                  </button>
-                </div>
 
-                {room.is_team_mode && (
-                  <div className="team-selector-pills">
-                    {[1, 2, 3, 4].map((tNum) => (
-                      <button
-                        key={tNum}
-                        type="button"
-                        className={`team-pill-btn ${(p.team_number || 1) === tNum ? 'active' : ''}`}
-                        onClick={() => assignPlayerTeam(p.id, tNum)}
-                      >
-                        T{tNum}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
+                  {room.is_team_mode && (
+                    <div className="team-selector-pills">
+                      {[1, 2, 3, 4].map((tNum) => (
+                        <button
+                          key={tNum}
+                          type="button"
+                          className={`team-pill-btn ${(p.team_number || 1) === tNum ? 'active' : ''}`}
+                          onClick={() => assignPlayerTeam(p.id, tNum)}
+                        >
+                          T{tNum}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
 
           <div className="host-controls">
@@ -1265,29 +1273,27 @@ export default function HostPage() {
         </div>
       )}
 
-      {/* Scoreboard unten: JEDER SPIELER bekommt sein eigenes Cam-Kästchen (Teamfarbe + Extra-Highlight wenn am Zug) */}
+      {/* Scoreboard unten: Jeder Spieler hat eigene Farbe (8 Farben im Solo-Modus, Teamfarbe im Team-Modus) */}
       <footer className="scoreboard-bar">
-        {displayPlayers.map((p) => {
+        {displayPlayers.map((p, idx) => {
           const teamNum = p.team_number || 1;
+          const colorSlot = room.is_team_mode ? teamNum : (idx % 8) + 1;
           const isTurn = room.is_team_mode
             ? teamNum === room.active_team
             : p.id === room.active_player_id;
           const camStream = remoteStreams[p.id];
-          const teamBorderClass = room.is_team_mode ? `team-border-${teamNum}` : '';
 
           return (
             <div
               key={p.id}
-              className={`player-score-card cam-style ${teamBorderClass} ${isTurn ? 'active-turn' : ''}`}
+              className={`player-score-card cam-style team-border-${colorSlot} ${isTurn ? 'active-turn' : ''}`}
               onClick={() => selectActiveTurn(p.id, teamNum)}
             >
               {isTurn && <div className="cam-turn-indicator">🎯 AM ZUG</div>}
 
-              {room.is_team_mode && (
-                <div className={`cam-team-badge team-bg-${teamNum}`}>
-                  T{teamNum}
-                </div>
-              )}
+              <div className={`cam-team-badge team-bg-${colorSlot}`}>
+                {room.is_team_mode ? `T${teamNum}` : `#${idx + 1}`}
+              </div>
 
               {/* Live-Webcam auf Desktop, darunter Profilbild als Fallback */}
               {camStream && (
@@ -1313,7 +1319,7 @@ export default function HostPage() {
                 <button className="score-mini-btn" onClick={() => updateTurnPoints(p.id, teamNum, 50)}>+50</button>
               </div>
 
-              <div className="cam-name-pill">
+              <div className={`cam-name-pill team-bg-${colorSlot}`}>
                 {p.name}: {p.score}
               </div>
             </div>

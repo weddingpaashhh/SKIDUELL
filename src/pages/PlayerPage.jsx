@@ -391,7 +391,7 @@ export default function PlayerPage() {
           </div>
         </main>
       ) : room.status === 'lobby' ? (
-        /* LOBBY-WARTEZIMMER MIT KI-MUSIKPLAYER & MINI-SNAKE */
+        /* LOBBY-WARTEZIMMER MIT KI-MUSIKPLAYER & MINI-GAMES */
         <main className="player-lobby-stage">
           <LobbyWaitingRoom
             isTeamMode={room.is_team_mode}
@@ -451,28 +451,26 @@ export default function PlayerPage() {
         </main>
       )}
 
-      {/* Spieler-Kästen unten: Jeder Spieler hat sein eigenes Kästchen (Teamfarbe + Extra-Highlight wenn am Zug, Cams nur auf PC) */}
+      {/* Spieler-Kästen unten: Jeder Spieler hat eigene Farbe (8 Farben im Solo-Modus, Teamfarbe im Team-Modus) */}
       <section className="player-scoreboard-strip">
-        {displayPlayers.map((p) => {
+        {displayPlayers.map((p, idx) => {
           const teamNum = p.team_number || 1;
+          const colorSlot = room.is_team_mode ? teamNum : (idx % 8) + 1;
           const isTurn = room.is_team_mode
             ? teamNum === room.active_team
             : p.id === room.active_player_id;
           const camStream = p.id === playerId ? myCamStream : remoteStreams[p.id];
-          const teamBorderClass = room.is_team_mode ? `team-border-${teamNum}` : '';
 
           return (
             <div
               key={p.id}
-              className={`player-mini-card cam-style ${teamBorderClass} ${isTurn ? 'active-turn' : ''}`}
+              className={`player-mini-card cam-style team-border-${colorSlot} ${isTurn ? 'active-turn' : ''}`}
             >
               {isTurn && <div className="cam-turn-indicator">🎯 DRAN</div>}
 
-              {room.is_team_mode && (
-                <div className={`cam-team-badge team-bg-${teamNum}`}>
-                  T{teamNum}
-                </div>
-              )}
+              <div className={`cam-team-badge team-bg-${colorSlot}`}>
+                {room.is_team_mode ? `T${teamNum}` : `#${idx + 1}`}
+              </div>
 
               {camStream && (
                 <LiveCamVideo stream={camStream} className="cam-bg-video mirrored desktop-only-cam" />
@@ -491,7 +489,7 @@ export default function PlayerPage() {
               )}
 
               <div className="cam-gradient-overlay" />
-              <div className="player-mini-pill">
+              <div className={`player-mini-pill team-bg-${colorSlot}`}>
                 {p.name}: {p.score}
               </div>
             </div>

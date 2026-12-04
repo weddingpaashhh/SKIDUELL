@@ -1250,3 +1250,22 @@
   border-color: #38bdf8;
   background: rgba(2, 132, 199, 0.35);
 }
+
+/* --- 8 INDIVIDUELLE SPIELERFARBEN (SOLO & TEAM) --- */
+.team-border-1 { border-color: #38bdf8 !important; } /* 1: Sky Cyan */
+.team-border-2 { border-color: #f43f5e !important; } /* 2: Crimson Rot */
+.team-border-3 { border-color: #22c55e !important; } /* 3: Smaragd Grün */
+.team-border-4 { border-color: #a855f7 !important; } /* 4: Violett */
+.team-border-5 { border-color: #f97316 !important; } /* 5: Leucht-Orange */
+.team-border-6 { border-color: #ec4899 !important; } /* 6: Neon Pink */
+.team-border-7 { border-color: #14b8a6 !important; } /* 7: Türkis / Teal */
+.team-border-8 { border-color: #6366f1 !important; } /* 8: Indigo Blau */
+
+.team-bg-1 { background: #0284c7 !important; }
+.team-bg-2 { background: #e11d48 !important; }
+.team-bg-3 { background: #16a34a !important; }
+.team-bg-4 { background: #9333ea !important; }
+.team-bg-5 { background: #ea580c !important; }
+.team-bg-6 { background: #db2777 !important; }
+.team-bg-7 { background: #0d9488 !important; }
+.team-bg-8 { background: #4f46e5 !important; }
