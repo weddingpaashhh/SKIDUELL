@@ -709,3 +709,43 @@
     white-space: nowrap;
   }
 }
+
+/* --- FIX: FRAGEN-KARTE & BUZZER BEIM PLAYER AUF PC MITTIG & GRÖSSER --- */
+@media (min-width: 901px) {
+  .player-question-stage {
+    flex: 1 !important;
+    width: 100% !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    align-items: center !important;
+    gap: 28px !important;
+    padding: 16px 0 !important;
+  }
+
+  .player-question-stage .schmobbin-question-card {
+    width: 100% !important;
+    max-width: 860px !important;
+    margin: 0 auto !important;
+    padding: 28px 34px !important;
+    border-radius: 22px !important;
+  }
+
+  .player-question-stage .schmobbin-q-body {
+    font-size: 1.75rem !important;
+    line-height: 1.35 !important;
+    margin: 18px 0 !important;
+  }
+
+  .player-question-stage .player-q-image {
+    max-height: 310px !important;
+    margin: 10px auto !important;
+  }
+
+  .player-question-stage .buzzer-area {
+    width: 100% !important;
+    display: flex !important;
+    justify-content: center !important;
+    align-items: center !important;
+  }
+}
