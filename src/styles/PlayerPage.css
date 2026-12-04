@@ -1170,3 +1170,83 @@
   font-size: 0.85rem;
   cursor: pointer;
 }
+
+/* --- GROSSES 9x9 SUDOKU BOARD & NUMPAD --- */
+.lobby-waiting-wrapper {
+  max-width: 440px !important;
+}
+
+.sudoku9-grid {
+  width: 324px;
+  height: 324px;
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  grid-template-rows: repeat(9, 1fr);
+  background: #070b14;
+  border: 2px solid rgba(56, 189, 248, 0.55);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.sudoku9-cell {
+  background: #0f172a;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  color: #38bdf8;
+  font-size: 0.96rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.sudoku9-cell.fixed {
+  color: #f8fafc;
+  background: #162033;
+}
+
+.sudoku9-cell.same-num {
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.sudoku9-cell.selected {
+  background: rgba(56, 189, 248, 0.32);
+  box-shadow: inset 0 0 0 2px #38bdf8;
+}
+
+.sudoku9-cell.wrong {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.22);
+}
+
+.sudoku9-cell.b-right {
+  border-right: 2px solid rgba(56, 189, 248, 0.65);
+}
+
+.sudoku9-cell.b-bottom {
+  border-bottom: 2px solid rgba(56, 189, 248, 0.65);
+}
+
+.sudoku9-numpad {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  width: 324px;
+}
+
+.sudoku9-num-btn {
+  height: 34px;
+  background: rgba(30, 41, 59, 0.94);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 8px;
+  color: #f8fafc;
+  font-weight: 800;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.sudoku9-num-btn:hover {
+  border-color: #38bdf8;
+  background: rgba(2, 132, 199, 0.35);
+}
