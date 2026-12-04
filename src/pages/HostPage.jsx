@@ -453,8 +453,22 @@ export default function HostPage() {
     playSound('correct', soundEnabled);
     const effectivePoints = activeQuestion.points * boardMultiplier;
     await updateTurnPoints(room.active_player_id, room.active_team, effectivePoints);
-    const next = await getNextTurnFromDb();
-    await finishQuestion(next.nextPlayerId, next.nextTeam);
+
+    const { data } = await supabase
+      .from('rooms')
+      .update({
+        status: 'reveal',
+        answer_ends_at: null,
+        steal_ends_at: null,
+      })
+      .eq('id', room.id)
+      .select()
+      .single();
+
+    if (data) {
+      lastStatusRef.current = data.status;
+      setRoom(data);
+    }
   }
 
   async function handlePrimaryWrong() {
@@ -539,8 +553,21 @@ export default function HostPage() {
       }
     }
 
-    const next = await getNextTurnFromDb();
-    await finishQuestion(next.nextPlayerId, next.nextTeam);
+    const { data } = await supabase
+      .from('rooms')
+      .update({
+        status: 'reveal',
+        answer_ends_at: null,
+        steal_ends_at: null,
+      })
+      .eq('id', room.id)
+      .select()
+      .single();
+
+    if (data) {
+      lastStatusRef.current = data.status;
+      setRoom(data);
+    }
   }
 
   async function handleStealWrong() {
