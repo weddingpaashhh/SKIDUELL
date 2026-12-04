@@ -1038,6 +1038,7 @@ body {
 }
 
 /* --- FIX: BOARD MITTIG, TURN-PILLE DIREKT DRÜBER & GRÖSSERE CAMS --- */
+/* --- FIX: BOARD MITTIG, TURN-PILLE DIREKT DRÜBER & NOCH GRÖSSERE CAMS --- */
 .board-wrapper {
   display: flex !important;
   flex-direction: column !important;
@@ -1045,7 +1046,7 @@ body {
   align-items: stretch !important;
   flex: 1 !important;
   gap: 14px !important;
-  padding: 10px 24px !important;
+  padding: 8px 24px !important;
 }
 
 .board-top-bar-cams {
@@ -1057,44 +1058,44 @@ body {
 }
 
 .host-cam-corner-card {
-  width: 295px !important;
-  height: 182px !important;
-  border-radius: 18px !important;
+  width: 360px !important;
+  height: 215px !important;
+  border-radius: 20px !important;
   border: 3px solid #38bdf8 !important;
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.7) !important;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72) !important;
 }
 
 .host-cam-badge {
-  bottom: 10px !important;
-  font-size: 0.85rem !important;
-  padding: 4px 15px !important;
+  bottom: 11px !important;
+  font-size: 0.9rem !important;
+  padding: 4px 16px !important;
 }
 
-/* Unten: Große, zentrierte Cam-Kacheln */
+/* Unten: Deutlich größere, zentrierte Cam-Kacheln */
 .scoreboard-bar {
   display: flex !important;
   justify-content: center !important;
   align-items: center !important;
   flex-wrap: wrap !important;
-  gap: 20px !important;
-  padding: 12px 24px 18px !important;
+  gap: 22px !important;
+  padding: 12px 24px 20px !important;
 }
 
 .player-score-card.cam-style {
-  flex: 0 0 265px !important;
-  width: 265px !important;
-  max-width: 265px !important;
-  height: 176px !important;
-  border-radius: 18px !important;
+  flex: 0 0 330px !important;
+  width: 330px !important;
+  max-width: 330px !important;
+  height: 215px !important;
+  border-radius: 20px !important;
   border-width: 3px !important;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6) !important;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.65) !important;
   transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease !important;
 }
 
 .cam-name-pill {
-  bottom: 10px !important;
-  font-size: 0.92rem !important;
-  padding: 5px 16px !important;
+  bottom: 11px !important;
+  font-size: 0.98rem !important;
+  padding: 5px 18px !important;
   max-width: 90%;
   overflow: hidden;
   text-overflow: ellipsis;

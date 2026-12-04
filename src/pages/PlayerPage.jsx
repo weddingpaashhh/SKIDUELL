@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabaseClient';
 import { useAuth } from '../context/AuthContext';
 import { playSound } from '../utils/sound';
 import { useRoomWebRTC } from '../hooks/useRoomWebRTC';
+import LobbyWaitingRoom from '../components/LobbyWaitingRoom';
 import '../styles/PlayerPage.css';
 
 const PRIMARY_DURATION_MS = 30000;
@@ -275,7 +276,6 @@ export default function PlayerPage() {
     }
   }
 
-  // Jeder Spieler bekommt sein eigenes Kästchen (im Team-Modus nach Team sortiert)
   const displayPlayers = room.is_team_mode
     ? [...allPlayers].sort((a, b) => (a.team_number || 1) - (b.team_number || 1))
     : allPlayers;
@@ -391,13 +391,13 @@ export default function PlayerPage() {
           </div>
         </main>
       ) : room.status === 'lobby' ? (
-        <main className="buzzer-area" style={{ flex: 1 }}>
-          <div className="buzzer-button buzzer-locked">
-            <span>Bereit!</span>
-            <span className="buzzer-subtext">
-              {room.is_team_mode ? `Du bist in Team ${myTeam}` : 'Host startet gleich...'}
-            </span>
-          </div>
+        /* LOBBY-WARTEZIMMER MIT KI-MUSIKPLAYER & MINI-SNAKE */
+        <main className="player-lobby-stage">
+          <LobbyWaitingRoom
+            isTeamMode={room.is_team_mode}
+            myTeam={myTeam}
+            playerCount={allPlayers.length}
+          />
         </main>
       ) : (
         /* ANSICHT 4: SCHMOBBIN BOARD MIT HOST-CAM OBEN LINKS (PC) & TURN-PILLE OBEN RECHTS */

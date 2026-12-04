@@ -710,8 +710,298 @@
   }
 }
 
-/* --- FIX: FRAGEN-KARTE & BUZZER BEIM PLAYER AUF PC MITTIG & GRÖSSER --- */
+/* --- LOBBY WARTEZIMMER: DEZENTER MUSIKPLAYER & MINI-SNAKE --- */
+.player-lobby-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 10px 0;
+}
+
+.lobby-waiting-wrapper {
+  width: 100%;
+  max-width: 390px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+}
+
+.lobby-status-pill {
+  width: 100%;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 999px;
+  padding: 7px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: #cbd5e1;
+}
+
+.lobby-pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 8px #22c55e;
+  flex-shrink: 0;
+}
+
+.lobby-music-bar {
+  width: 100%;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 14px;
+  padding: 9px 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.lobby-music-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lobby-track-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lobby-track-sub {
+  font-size: 0.7rem;
+  color: #94a3b8;
+}
+
+.lobby-music-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.lobby-mini-btn,
+.lobby-play-btn {
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: #f8fafc;
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.lobby-play-btn {
+  background: #0284c7;
+  border-color: #38bdf8;
+}
+
+.lobby-volume-slider {
+  width: 52px;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+
+.lobby-snake-card {
+  width: 100%;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 16px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.lobby-snake-header {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.84rem;
+  color: #cbd5e1;
+}
+
+.lobby-snake-board {
+  position: relative;
+  width: 255px;
+  height: 255px;
+  background: #070b14;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 10px;
+  display: grid;
+  grid-template-columns: repeat(15, 1fr);
+  grid-template-rows: repeat(15, 1fr);
+  overflow: hidden;
+  touch-action: none;
+}
+
+.snake-cell {
+  border: 1px solid rgba(255, 255, 255, 0.02);
+}
+
+.snake-head {
+  background: #38bdf8;
+  border-radius: 3px;
+}
+
+.snake-body {
+  background: #0284c7;
+  border-radius: 2px;
+}
+
+.snake-food {
+  background: #facc15;
+  border-radius: 50%;
+  box-shadow: 0 0 6px #facc15;
+}
+
+.snake-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.85);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+}
+
+.snake-dpad {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.dpad-btn {
+  width: 42px;
+  height: 36px;
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 8px;
+  color: #f8fafc;
+  font-size: 0.9rem;
+}
+
+@media (max-width: 900px) {
+  .snake-dpad {
+    display: flex;
+  }
+}
+
+/* --- FIX: VOLLE PC-BREITE, ZENTRIERTES BOARD & DEUTLICH GRÖSSERE CAMS --- */
 @media (min-width: 901px) {
+  .player-container {
+    max-width: 1580px !important;
+    width: 97vw !important;
+    min-height: 100vh !important;
+    margin: 0 auto !important;
+    padding: 12px 24px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
+  }
+
+  .player-board-section {
+    width: 100% !important;
+    flex: 1 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    gap: 14px !important;
+    padding: 8px 0 !important;
+  }
+
+  .player-board-scroll {
+    width: 100% !important;
+    overflow: visible !important;
+  }
+
+  .player-jeopardy-grid {
+    width: 100% !important;
+    min-width: 0 !important;
+    grid-template-columns: repeat(6, 1fr) !important;
+    gap: 12px !important;
+  }
+
+  .player-cat-cell {
+    min-height: 62px !important;
+    font-size: 1rem !important;
+    border-radius: 12px !important;
+  }
+
+  .player-point-cell {
+    height: 62px !important;
+    font-size: 1.45rem !important;
+    border-radius: 12px !important;
+  }
+
+  .board-top-bar-cams {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: flex-end !important;
+    margin-bottom: 0 !important;
+  }
+
+  .host-cam-corner-card {
+    width: 350px !important;
+    height: 210px !important;
+    border-radius: 20px !important;
+    border: 3px solid #38bdf8 !important;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72) !important;
+  }
+
+  .host-cam-badge {
+    bottom: 11px !important;
+    font-size: 0.9rem !important;
+    padding: 4px 16px !important;
+  }
+
+  /* Unten auf PC: Deutlich größere, kompakte Cam-Kacheln */
+  .player-scoreboard-strip {
+    display: flex !important;
+    justify-content: center !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    gap: 20px !important;
+    padding: 12px 0 10px !important;
+    overflow: visible !important;
+  }
+
+  .player-mini-card.cam-style {
+    flex: 0 0 320px !important;
+    width: 320px !important;
+    max-width: 320px !important;
+    height: 210px !important;
+    border-radius: 20px !important;
+    border-width: 3px !important;
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.65) !important;
+  }
+
+  .player-mini-pill {
+    bottom: 11px !important;
+    font-size: 0.96rem !important;
+    padding: 5px 17px !important;
+    max-width: 90%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .player-question-stage {
     flex: 1 !important;
     width: 100% !important;
