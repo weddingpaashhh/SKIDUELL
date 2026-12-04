@@ -1,13 +1,27 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabaseClient';
 import { useAuth } from '../context/AuthContext';
 import { playSound } from '../utils/sound';
+import { useRoomWebRTC } from '../hooks/useRoomWebRTC';
 import '../styles/PlayerPage.css';
 
 const PRIMARY_DURATION_MS = 30000;
 const STEAL_DURATION_MS = 10000;
 const BASE_TIERS = [100, 200, 300, 400, 500];
+
+function LiveCamVideo({ stream, className = 'cam-bg-video' }) {
+  const videoRef = useRef(null);
+
+  useEffect(() => {
+    if (videoRef.current && stream) {
+      videoRef.current.srcObject = stream;
+    }
+  }, [stream]);
+
+  if (!stream) return null;
+  return <video ref={videoRef} autoPlay playsInline muted className={className} />;
+}
 
 export default function PlayerPage() {
   const { code } = useParams();
@@ -21,11 +35,19 @@ export default function PlayerPage() {
   const [categories, setCategories] = useState([]);
   const [questions, setQuestions] = useState([]);
 
+  const [zoomedImageUrl, setZoomedImageUrl] = useState(null);
   const [timerProgress, setTimerProgress] = useState(100);
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [buzzing, setBuzzing] = useState(false);
 
   const playerId = localStorage.getItem(`skiduell_player_${code}`);
+
+  // WebRTC Kameras (eigene playerId)
+  const { localStream: myCamStream, remoteStreams, isCamOn, toggleCamera } = useRoomWebRTC(
+    room?.id,
+    playerId,
+    Boolean(room?.id && playerId)
+  );
 
   useEffect(() => {
     if (!playerId) {
@@ -62,6 +84,12 @@ export default function PlayerPage() {
       supabase.removeChannel(channel);
     };
   }, [room?.id]);
+
+  useEffect(() => {
+    if (!room?.active_question_id) {
+      setZoomedImageUrl(null);
+    }
+  }, [room?.active_question_id]);
 
   useEffect(() => {
     if (room?.status === 'primary_answer' && room?.answer_ends_at) {
@@ -172,7 +200,7 @@ export default function PlayerPage() {
   );
   const buzzedPlayerObj = allPlayers.find((p) => p.id === room.buzzed_player_id);
 
-  // Team-Gruppierung
+  // Team-Gruppierung für Turn-Label
   const teamNums = [...new Set(allPlayers.map((p) => p.team_number || 1))].sort((a, b) => a - b);
   const activeTeams = teamNums.map((num) => {
     const members = allPlayers.filter((p) => (p.team_number || 1) === num);
@@ -247,6 +275,13 @@ export default function PlayerPage() {
     }
   }
 
+  // Jeder Spieler bekommt sein eigenes Kästchen (im Team-Modus nach Team sortiert)
+  const displayPlayers = room.is_team_mode
+    ? [...allPlayers].sort((a, b) => (a.team_number || 1) - (b.team_number || 1))
+    : allPlayers;
+
+  const hostCamStream = remoteStreams['host'];
+
   return (
     <div className="player-container">
       <header className="player-header">
@@ -268,8 +303,19 @@ export default function PlayerPage() {
             <div className="player-room-tag">Raum {room.code} · Platz #{sortedRank}</div>
           </div>
         </div>
-        <div className={`player-score-badge ${me.score < 0 ? 'negative' : ''}`}>
-          {me.score}
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <button
+            type="button"
+            className={isCamOn ? 'btn-correct' : 'btn-secondary'}
+            style={{ padding: '7px 11px', fontSize: '0.8rem' }}
+            onClick={toggleCamera}
+          >
+            {isCamOn ? '📹 Cam AN' : '📷 Cam'}
+          </button>
+          <div className={`player-score-badge ${me.score < 0 ? 'negative' : ''}`}>
+            {me.score}
+          </div>
         </div>
       </header>
 
@@ -297,7 +343,13 @@ export default function PlayerPage() {
             )}
 
             {activeQuestion.image_url && (
-              <img src={activeQuestion.image_url} alt="Fragenbild" className="player-q-image" />
+              <img
+                src={activeQuestion.image_url}
+                alt="Fragenbild (Antippen zum Vergrößern)"
+                title="Antippen zum Vergrößern"
+                className="player-q-image"
+                onClick={() => setZoomedImageUrl(activeQuestion.image_url)}
+              />
             )}
 
             <div className="schmobbin-q-body">{activeQuestion.question_text}</div>
@@ -348,9 +400,22 @@ export default function PlayerPage() {
           </div>
         </main>
       ) : (
-        /* ANSICHT 4: SCHMOBBIN BOARD MIT TURN-PILLE OBEN RECHTS */
+        /* ANSICHT 4: SCHMOBBIN BOARD MIT HOST-CAM OBEN LINKS (PC) & TURN-PILLE OBEN RECHTS */
         <main className="player-board-section">
-          <div className="board-top-turn-row">
+          <div className="board-top-bar-cams">
+            {/* Host-Cam Kästchen oben links (nur im großen Browser-Tab sichtbar) */}
+            <div className="host-cam-corner-card desktop-only-cam">
+              {hostCamStream ? (
+                <LiveCamVideo stream={hostCamStream} className="cam-bg-video mirrored" />
+              ) : (
+                <div className="cam-bg-fallback">HOST</div>
+              )}
+              <div className="cam-gradient-overlay" />
+              <div className="host-cam-badge">
+                👑 HOST {hostCamStream ? '● LIVE' : ''}
+              </div>
+            </div>
+
             <div className="schmobbin-turn-pill">
               <span className="schmobbin-turn-star">★</span>
               {activeTurnPlayer?.avatar_url ? (
@@ -386,48 +451,52 @@ export default function PlayerPage() {
         </main>
       )}
 
-      {/* Spieler-Kästen unten mit Profilbild, dickem Gelb-Rahmen & roter NAME: PUNKTE Pille */}
+      {/* Spieler-Kästen unten: Jeder Spieler hat sein eigenes Kästchen (Teamfarbe + Extra-Highlight wenn am Zug, Cams nur auf PC) */}
       <section className="player-scoreboard-strip">
-        {room.is_team_mode
-          ? activeTeams.map((team) => {
-              const isTurn = team.teamNumber === room.active_team;
-              const leadAvatar = team.members.find((m) => m.avatar_url)?.avatar_url;
-              return (
-                <div
-                  key={team.teamNumber}
-                  className={`player-mini-card cam-style ${isTurn ? 'active-turn' : ''}`}
-                >
-                  {leadAvatar ? (
-                    <img src={leadAvatar} alt="" className="cam-bg-avatar" />
-                  ) : (
-                    <div className="cam-bg-fallback">T{team.teamNumber}</div>
-                  )}
-                  <div className="cam-gradient-overlay" />
-                  <div className="player-mini-pill">
-                    T{team.teamNumber}: {team.score}
-                  </div>
+        {displayPlayers.map((p) => {
+          const teamNum = p.team_number || 1;
+          const isTurn = room.is_team_mode
+            ? teamNum === room.active_team
+            : p.id === room.active_player_id;
+          const camStream = p.id === playerId ? myCamStream : remoteStreams[p.id];
+          const teamBorderClass = room.is_team_mode ? `team-border-${teamNum}` : '';
+
+          return (
+            <div
+              key={p.id}
+              className={`player-mini-card cam-style ${teamBorderClass} ${isTurn ? 'active-turn' : ''}`}
+            >
+              {isTurn && <div className="cam-turn-indicator">🎯 DRAN</div>}
+
+              {room.is_team_mode && (
+                <div className={`cam-team-badge team-bg-${teamNum}`}>
+                  T{teamNum}
                 </div>
-              );
-            })
-          : allPlayers.map((p) => {
-              const isTurn = p.id === room.active_player_id;
-              return (
-                <div
-                  key={p.id}
-                  className={`player-mini-card cam-style ${isTurn ? 'active-turn' : ''}`}
-                >
-                  {p.avatar_url ? (
-                    <img src={p.avatar_url} alt={p.name} className="cam-bg-avatar" />
-                  ) : (
-                    <div className="cam-bg-fallback">{p.name.charAt(0).toUpperCase()}</div>
-                  )}
-                  <div className="cam-gradient-overlay" />
-                  <div className="player-mini-pill">
-                    {p.name}: {p.score}
-                  </div>
+              )}
+
+              {camStream && (
+                <LiveCamVideo stream={camStream} className="cam-bg-video mirrored desktop-only-cam" />
+              )}
+
+              {p.avatar_url ? (
+                <img
+                  src={p.avatar_url}
+                  alt={p.name}
+                  className={`cam-bg-avatar ${camStream ? 'hide-on-desktop-cam' : ''}`}
+                />
+              ) : (
+                <div className={`cam-bg-fallback ${camStream ? 'hide-on-desktop-cam' : ''}`}>
+                  {p.name.charAt(0).toUpperCase()}
                 </div>
-              );
-            })}
+              )}
+
+              <div className="cam-gradient-overlay" />
+              <div className="player-mini-pill">
+                {p.name}: {p.score}
+              </div>
+            </div>
+          );
+        })}
       </section>
 
       <footer className="player-footer-hint">
@@ -437,6 +506,24 @@ export default function PlayerPage() {
           'Bildschirm während der Runde aktiv lassen'
         )}
       </footer>
+
+      {/* Vollbild-Lightbox für Bilder (z. B. GeoGuessr) */}
+      {zoomedImageUrl && (
+        <div className="image-lightbox-overlay" onClick={() => setZoomedImageUrl(null)}>
+          <button
+            type="button"
+            className="image-lightbox-close"
+            onClick={() => setZoomedImageUrl(null)}
+          >
+            ✕ Schließen
+          </button>
+          <img
+            src={zoomedImageUrl}
+            alt="Vergrößerte Ansicht"
+            className="image-lightbox-img"
+          />
+        </div>
+      )}
     </div>
   );
 }

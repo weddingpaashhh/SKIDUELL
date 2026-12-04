@@ -3,11 +3,25 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabaseClient';
 import { useAuth } from '../context/AuthContext';
 import { playSound } from '../utils/sound';
+import { useRoomWebRTC } from '../hooks/useRoomWebRTC';
 import '../styles/HostPage.css';
 
 const PRIMARY_DURATION_MS = 30000;
 const STEAL_DURATION_MS = 10000;
 const BASE_TIERS = [100, 200, 300, 400, 500];
+
+function LiveCamVideo({ stream, className = 'cam-bg-video' }) {
+  const videoRef = useRef(null);
+
+  useEffect(() => {
+    if (videoRef.current && stream) {
+      videoRef.current.srcObject = stream;
+    }
+  }, [stream]);
+
+  if (!stream) return null;
+  return <video ref={videoRef} autoPlay playsInline muted className={className} />;
+}
 
 export default function HostPage() {
   const { code } = useParams();
@@ -25,6 +39,7 @@ export default function HostPage() {
 
   // Spiel-States
   const [activeQuestion, setActiveQuestion] = useState(null);
+  const [zoomedImageUrl, setZoomedImageUrl] = useState(null);
   const [timerProgress, setTimerProgress] = useState(100);
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [statsSaved, setStatsSaved] = useState(false);
@@ -40,6 +55,13 @@ export default function HostPage() {
   const [answerText, setAnswerText] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
+
+  // WebRTC Kameras (Host-ID: 'host')
+  const { localStream: hostStream, remoteStreams, isCamOn: isHostCamOn, toggleCamera: toggleHostCam } = useRoomWebRTC(
+    room?.id,
+    'host',
+    true
+  );
 
   useEffect(() => {
     fetchAll();
@@ -65,6 +87,7 @@ export default function HostPage() {
       if (found) setActiveQuestion(found);
     } else if (!room?.active_question_id) {
       setActiveQuestion(null);
+      setZoomedImageUrl(null);
     }
   }, [room?.active_question_id, questions]);
 
@@ -204,7 +227,7 @@ export default function HostPage() {
     });
   }
 
-  // --- ÜBERGREIFENDER BOARD-BUILDER & MIXER (ALLE KATEGORIEN FÜR BEIDE BOARDS) ---
+  // --- ÜBERGREIFENDER BOARD-BUILDER & MIXER ---
   function getSelectedIdsForBoard(bNum) {
     const raw = bNum === 1 ? room?.board1_category_ids : room?.board2_category_ids;
     if (raw && raw.length > 0) {
@@ -371,6 +394,7 @@ export default function HostPage() {
 
   async function openQuestion(question) {
     setActiveQuestion(question);
+    setZoomedImageUrl(null);
     const answerEndsAt = new Date(Date.now() + PRIMARY_DURATION_MS).toISOString();
     const currentTurnPlayerId = room.active_player_id || players[0]?.id || null;
     const currentTurnTeam = room.active_team || 1;
@@ -587,6 +611,7 @@ export default function HostPage() {
         : currentPlayed;
 
     setActiveQuestion(null);
+    setZoomedImageUrl(null);
     const { data, error } = await supabase
       .from('rooms')
       .update({
@@ -617,6 +642,7 @@ export default function HostPage() {
 
   async function endGameAndSaveStats() {
     playSound('win', soundEnabled);
+    setZoomedImageUrl(null);
     const { data } = await supabase
       .from('rooms')
       .update({ status: 'finished' })
@@ -649,7 +675,7 @@ export default function HostPage() {
     }
   }
 
-  // --- EDITOR-LOGIK (GEMEINSAMER POOL FÜR BEIDE BOARDS) ---
+  // --- EDITOR-LOGIK ---
   async function handleAddCategory(e) {
     e.preventDefault();
     if (!catTitle.trim()) return;
@@ -780,6 +806,11 @@ export default function HostPage() {
   const barColor = timerProgress > 50 ? '#22c55e' : timerProgress > 25 ? '#f59e0b' : '#ef4444';
   const modalEffectivePoints = activeQuestion ? activeQuestion.points * boardMultiplier : 0;
 
+  // Im Team-Modus Spieler nach Team sortieren, damit Teamkollegen nebeneinander stehen
+  const displayPlayers = room.is_team_mode
+    ? [...players].sort((a, b) => (a.team_number || 1) - (b.team_number || 1))
+    : players;
+
   return (
     <div className="host-layout">
       <header className="host-topbar">
@@ -788,6 +819,13 @@ export default function HostPage() {
           <div>
             Raumcode: <span className="host-code-badge">{room.code}</span>
           </div>
+          <button
+            className={isHostCamOn ? 'btn-correct' : 'btn-secondary'}
+            style={{ padding: '7px 12px', fontSize: '0.85rem' }}
+            onClick={toggleHostCam}
+          >
+            {isHostCamOn ? '📹 Host-Cam AN' : '📷 Host-Cam AUS'}
+          </button>
         </div>
 
         <div className="host-controls">
@@ -1084,7 +1122,7 @@ export default function HostPage() {
 
           <p style={{ color: '#94a3b8', fontSize: '0.9rem' }}>
             {room.is_team_mode
-              ? 'Weise jedem Spieler unten ein Team (T1–T4) zu. Du kannst oben auch jederzeit den Board-Builder öffnen.'
+              ? 'Weise jedem Spieler unten ein Team (T1–T4) zu. Jeder Spieler bekommt sein eigenes Cam-Kästchen mit Team-Farbrahmen!'
               : 'Alle gejointen Spieler erscheinen hier live. Du kannst unerwünschte Spieler kicken oder oben das Board anpassen.'}
           </p>
 
@@ -1142,9 +1180,24 @@ export default function HostPage() {
           </div>
         </div>
       ) : (
-        /* AKTIVES 6x5 JEOPARDY BOARD MIT TURN-PILLE OBEN RECHTS */
+        /* AKTIVES 6x5 JEOPARDY BOARD MIT HOST-CAM OBEN LINKS & TURN-PILLE OBEN RECHTS */
         <div className="board-wrapper">
-          <div className="board-top-turn-row">
+          <div className="board-top-bar-cams">
+            {/* Host-Cam Kästchen oben links (nur Desktop) */}
+            <div className="host-cam-corner-card desktop-only-cam" onClick={toggleHostCam} title="Klicken um Host-Cam umzuschalten">
+              {hostStream ? (
+                <LiveCamVideo stream={hostStream} className="cam-bg-video mirrored" />
+              ) : profile?.avatar_url ? (
+                <img src={profile.avatar_url} alt="Host" className="cam-bg-avatar" />
+              ) : (
+                <div className="cam-bg-fallback">HOST</div>
+              )}
+              <div className="cam-gradient-overlay" />
+              <div className="host-cam-badge">
+                👑 HOST {hostStream ? '● LIVE' : ''}
+              </div>
+            </div>
+
             <div className="schmobbin-turn-pill">
               <span className="schmobbin-turn-star">★</span>
               {activePlayer?.avatar_url ? (
@@ -1185,64 +1238,60 @@ export default function HostPage() {
         </div>
       )}
 
-      {/* Scoreboard unten: Cam-Kästen mit Profilbild, dickem Highlight-Rahmen & roter NAME: PUNKTE Pille */}
+      {/* Scoreboard unten: JEDER SPIELER bekommt sein eigenes Cam-Kästchen (Teamfarbe + Extra-Highlight wenn am Zug) */}
       <footer className="scoreboard-bar">
-        {room.is_team_mode
-          ? activeTeams.map((team) => {
-              const isTurn = team.teamNumber === room.active_team;
-              const leadAvatar = team.members.find((m) => m.avatar_url)?.avatar_url;
-              return (
-                <div
-                  key={team.teamNumber}
-                  className={`player-score-card cam-style ${isTurn ? 'active-turn' : ''}`}
-                  onClick={() => selectActiveTurn(team.members[0]?.id, team.teamNumber)}
-                >
-                  {isTurn && <div className="cam-turn-indicator">🎯 AM ZUG</div>}
-                  {leadAvatar ? (
-                    <img src={leadAvatar} alt="" className="cam-bg-avatar" />
-                  ) : (
-                    <div className="cam-bg-fallback">T{team.teamNumber}</div>
-                  )}
-                  <div className="cam-gradient-overlay" />
+        {displayPlayers.map((p) => {
+          const teamNum = p.team_number || 1;
+          const isTurn = room.is_team_mode
+            ? teamNum === room.active_team
+            : p.id === room.active_player_id;
+          const camStream = remoteStreams[p.id];
+          const teamBorderClass = room.is_team_mode ? `team-border-${teamNum}` : '';
 
-                  <div className="cam-mini-controls" onClick={(e) => e.stopPropagation()}>
-                    <button className="score-mini-btn" onClick={() => updateTurnPoints(null, team.teamNumber, -50)}>-50</button>
-                    <button className="score-mini-btn" onClick={() => updateTurnPoints(null, team.teamNumber, 50)}>+50</button>
-                  </div>
+          return (
+            <div
+              key={p.id}
+              className={`player-score-card cam-style ${teamBorderClass} ${isTurn ? 'active-turn' : ''}`}
+              onClick={() => selectActiveTurn(p.id, teamNum)}
+            >
+              {isTurn && <div className="cam-turn-indicator">🎯 AM ZUG</div>}
 
-                  <div className="cam-name-pill">
-                    TEAM {team.teamNumber} ({team.members.map((m) => m.name).join(' & ')}): {team.score}
-                  </div>
+              {room.is_team_mode && (
+                <div className={`cam-team-badge team-bg-${teamNum}`}>
+                  T{teamNum}
                 </div>
-              );
-            })
-          : players.map((p) => {
-              const isTurn = p.id === room.active_player_id;
-              return (
-                <div
-                  key={p.id}
-                  className={`player-score-card cam-style ${isTurn ? 'active-turn' : ''}`}
-                  onClick={() => selectActiveTurn(p.id, p.team_number || 1)}
-                >
-                  {isTurn && <div className="cam-turn-indicator">🎯 AM ZUG</div>}
-                  {p.avatar_url ? (
-                    <img src={p.avatar_url} alt={p.name} className="cam-bg-avatar" />
-                  ) : (
-                    <div className="cam-bg-fallback">{p.name.charAt(0).toUpperCase()}</div>
-                  )}
-                  <div className="cam-gradient-overlay" />
+              )}
 
-                  <div className="cam-mini-controls" onClick={(e) => e.stopPropagation()}>
-                    <button className="score-mini-btn" onClick={() => updateTurnPoints(p.id, 1, -50)}>-50</button>
-                    <button className="score-mini-btn" onClick={() => updateTurnPoints(p.id, 1, 50)}>+50</button>
-                  </div>
+              {/* Live-Webcam auf Desktop, darunter Profilbild als Fallback */}
+              {camStream && (
+                <LiveCamVideo stream={camStream} className="cam-bg-video mirrored desktop-only-cam" />
+              )}
 
-                  <div className="cam-name-pill">
-                    {p.name}: {p.score}
-                  </div>
+              {p.avatar_url ? (
+                <img
+                  src={p.avatar_url}
+                  alt={p.name}
+                  className={`cam-bg-avatar ${camStream ? 'hide-on-desktop-cam' : ''}`}
+                />
+              ) : (
+                <div className={`cam-bg-fallback ${camStream ? 'hide-on-desktop-cam' : ''}`}>
+                  {p.name.charAt(0).toUpperCase()}
                 </div>
-              );
-            })}
+              )}
+
+              <div className="cam-gradient-overlay" />
+
+              <div className="cam-mini-controls" onClick={(e) => e.stopPropagation()}>
+                <button className="score-mini-btn" onClick={() => updateTurnPoints(p.id, teamNum, -50)}>-50</button>
+                <button className="score-mini-btn" onClick={() => updateTurnPoints(p.id, teamNum, 50)}>+50</button>
+              </div>
+
+              <div className="cam-name-pill">
+                {p.name}: {p.score}
+              </div>
+            </div>
+          );
+        })}
       </footer>
 
       {/* Schmobbin Fragen-Modal für den Host */}
@@ -1269,7 +1318,13 @@ export default function HostPage() {
             )}
 
             {activeQuestion.image_url && (
-              <img src={activeQuestion.image_url} alt="Fragenbild" className="modal-question-image" />
+              <img
+                src={activeQuestion.image_url}
+                alt="Fragenbild (Klicken zum Vergrößern)"
+                title="Klicken zum Vergrößern"
+                className="modal-question-image"
+                onClick={() => setZoomedImageUrl(activeQuestion.image_url)}
+              />
             )}
 
             <div className="schmobbin-q-body">{activeQuestion.question_text}</div>
@@ -1362,6 +1417,24 @@ export default function HostPage() {
               </>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Vollbild-Lightbox für Bilder (z. B. GeoGuessr) */}
+      {zoomedImageUrl && (
+        <div className="image-lightbox-overlay" onClick={() => setZoomedImageUrl(null)}>
+          <button
+            type="button"
+            className="image-lightbox-close"
+            onClick={() => setZoomedImageUrl(null)}
+          >
+            ✕ Schließen
+          </button>
+          <img
+            src={zoomedImageUrl}
+            alt="Vergrößerte Ansicht"
+            className="image-lightbox-img"
+          />
         </div>
       )}
     </div>
