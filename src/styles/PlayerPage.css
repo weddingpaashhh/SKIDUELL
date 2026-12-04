@@ -1039,3 +1039,134 @@
     align-items: center !important;
   }
 }
+
+/* --- ARCADE TABS, MINESWEEPER & MINI-SUDOKU --- */
+.lobby-game-tabs {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.lobby-tab-btn {
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: #94a3b8;
+  border-radius: 10px;
+  padding: 6px 4px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.lobby-tab-btn.active {
+  background: rgba(2, 132, 199, 0.35);
+  border-color: #38bdf8;
+  color: #f8fafc;
+}
+
+/* Minesweeper 8x8 */
+.ms-grid {
+  width: 256px;
+  height: 256px;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  gap: 2px;
+  background: #070b14;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+}
+
+.ms-cell {
+  background: #1e293b;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 4px;
+  color: #38bdf8;
+  font-weight: 900;
+  font-size: 0.85rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.ms-cell.revealed {
+  background: #0f172a;
+  border-color: rgba(255, 255, 255, 0.05);
+  cursor: default;
+}
+
+.ms-cell.mine {
+  background: rgba(239, 68, 68, 0.35);
+}
+
+/* 6x6 Mini-Sudoku */
+.sudoku-grid {
+  width: 252px;
+  height: 252px;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  grid-template-rows: repeat(6, 1fr);
+  background: #070b14;
+  border: 2px solid rgba(56, 189, 248, 0.45);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.sudoku-cell {
+  background: #0f172a;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  color: #38bdf8;
+  font-size: 1rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.sudoku-cell.fixed {
+  color: #f8fafc;
+  background: #162033;
+}
+
+.sudoku-cell.selected {
+  background: rgba(56, 189, 248, 0.25);
+  box-shadow: inset 0 0 0 2px #38bdf8;
+}
+
+.sudoku-cell.wrong {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.18);
+}
+
+.sudoku-cell.b-right {
+  border-right: 2px solid rgba(56, 189, 248, 0.55);
+}
+
+.sudoku-cell.b-bottom {
+  border-bottom: 2px solid rgba(56, 189, 248, 0.55);
+}
+
+.sudoku-numpad {
+  display: flex;
+  gap: 5px;
+  justify-content: center;
+}
+
+.sudoku-num-btn {
+  width: 32px;
+  height: 32px;
+  background: rgba(30, 41, 59, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 7px;
+  color: #f8fafc;
+  font-weight: 800;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
