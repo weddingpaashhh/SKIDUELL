@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabaseClient';
 import { useAuth } from '../context/AuthContext';
 import { playSound } from '../utils/sound';
 import { useRoomWebRTC } from '../hooks/useRoomWebRTC';
+import LieGameHost from '../components/LieGameHost';
 import '../styles/HostPage.css';
 
 const PRIMARY_DURATION_MS = 30000;
@@ -807,6 +808,25 @@ export default function HostPage() {
   }
 
   if (!room) return <div className="host-layout">Lade Raum {code}...</div>;
+
+if (room.game_mode === 'lie_game') {
+    return (
+      <LieGameHost
+        room={room}
+        setRoom={setRoom}
+        players={players}
+        setPlayers={setPlayers}
+        profile={profile}
+        soundEnabled={soundEnabled}
+        hostStream={hostStream}
+        remoteStreams={remoteStreams}
+        isHostCamOn={isHostCamOn}
+        toggleHostCam={toggleHostCam}
+        kickPlayer={kickPlayer}
+        endGameAndSaveStats={endGameAndSaveStats}
+      />
+    );
+  }
 
   const activePlayer = players.find((p) => p.id === room.active_player_id);
   const buzzedPlayer = players.find((p) => p.id === room.buzzed_player_id);

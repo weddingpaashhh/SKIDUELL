@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { playSound } from '../utils/sound';
 import { useRoomWebRTC } from '../hooks/useRoomWebRTC';
 import LobbyWaitingRoom from '../components/LobbyWaitingRoom';
+import LieGamePlayer from '../components/LieGamePlayer';
 import '../styles/PlayerPage.css';
 
 const PRIMARY_DURATION_MS = 30000;
@@ -187,6 +188,23 @@ export default function PlayerPage() {
   }
 
   if (!room || !me) return <div className="player-container">Verbinde mit Raum {code}...</div>;
+
+  if (room.game_mode === 'lie_game') {
+    return (
+      <LieGamePlayer
+        room={room}
+        setRoom={setRoom}
+        me={me}
+        allPlayers={allPlayers}
+        playerId={playerId}
+        soundEnabled={soundEnabled}
+        myCamStream={myCamStream}
+        remoteStreams={remoteStreams}
+        isCamOn={isCamOn}
+        toggleCamera={toggleCamera}
+      />
+    );
+  }
 
   const myTeam = me.team_number || 1;
   const isMyPrimaryTurn = room.is_team_mode

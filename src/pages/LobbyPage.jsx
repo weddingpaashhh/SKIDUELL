@@ -10,11 +10,12 @@ export default function LobbyPage() {
 
   const [joinCode, setJoinCode] = useState('');
   const [guestName, setGuestName] = useState('');
+  const [selectedMode, setSelectedMode] = useState('jeopardy'); // 'jeopardy' | 'lie_game'
   const [loading, setLoading] = useState(false);
 
   // Auth-Formular States
   const [showAuthBox, setShowAuthBox] = useState(false);
-  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
+  const [authMode, setAuthMode] = useState('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [username, setUsername] = useState('');
@@ -47,14 +48,19 @@ export default function LobbyPage() {
     if (!isSupabaseConfigured) return;
     setLoading(true);
 
-    const { data: allCats } = await supabase
-      .from('categories')
-      .select('id')
-      .order('sort_order', { ascending: true });
+    let b1Ids = [];
+    let b2Ids = [];
 
-    const list = allCats || [];
-    const b1Ids = list.slice(0, 6).map((c) => c.id);
-    const b2Ids = list.slice(6, 12).map((c) => c.id);
+    if (selectedMode === 'jeopardy') {
+      const { data: allCats } = await supabase
+        .from('categories')
+        .select('id')
+        .order('sort_order', { ascending: true });
+
+      const list = allCats || [];
+      b1Ids = list.slice(0, 6).map((c) => c.id);
+      b2Ids = list.slice(6, 12).map((c) => c.id);
+    }
 
     const code = Math.random().toString(36).substring(2, 6).toUpperCase();
     const { data, error } = await supabase
@@ -62,11 +68,13 @@ export default function LobbyPage() {
       .insert({
         code,
         status: 'lobby',
+        game_mode: selectedMode,
         board_number: 1,
         host_id: user?.id || null,
         board1_category_ids: b1Ids,
         board2_category_ids: b2Ids,
         played_question_ids: [],
+        lie_state: {},
       })
       .select()
       .single();
@@ -206,8 +214,8 @@ export default function LobbyPage() {
       )}
 
       <div className="lobby-header">
-        <h1 className="lobby-title">SKIDUELL</h1>
-        <p className="lobby-subtitle">Quiz-Board, Custom Decks & 10s Steal-Buzzer</p>
+        <h1 className="lobby-title">DUELL NIGHT</h1>
+        <p className="lobby-subtitle">Live-Gameshows · Webcams · Custom Decks</p>
       </div>
 
       {/* Spiel beitreten */}
@@ -235,14 +243,33 @@ export default function LobbyPage() {
         </button>
       </form>
 
-      {/* Host Raum erstellen */}
+      {/* Host Raum erstellen mit Modus-Auswahl */}
       <div className="lobby-card">
-        <h2>Spielleiter (Host)</h2>
-        <p style={{ color: '#94a3b8', fontSize: '0.9rem' }}>
-          Stelle dein eigenes 6×5-Board aus Kategorien zusammen, mische Fragen neu und leite das Match.
-        </p>
+        <h2>Neues Match hosten</h2>
+        <div className="mode-selector-grid">
+          <button
+            type="button"
+            className={`mode-select-card ${selectedMode === 'jeopardy' ? 'active' : ''}`}
+            onClick={() => setSelectedMode('jeopardy')}
+          >
+            <span className="mode-icon">🏆</span>
+            <strong>Quiz-Duell</strong>
+            <small>6×5 Board · 10s Steal-Buzzer</small>
+          </button>
+
+          <button
+            type="button"
+            className={`mode-select-card ${selectedMode === 'lie_game' ? 'active' : ''}`}
+            onClick={() => setSelectedMode('lie_game')}
+          >
+            <span className="mode-icon">🤥</span>
+            <strong>Wer lügt am besten?</strong>
+            <small>Lügen erfinden · Bluffen · Aufdecken</small>
+          </button>
+        </div>
+
         <button onClick={handleCreateRoom} className="btn-host" disabled={loading}>
-          Neuen Raum erstellen
+          {selectedMode === 'jeopardy' ? 'Quiz-Duell Raum erstellen' : 'Wer lügt am besten? starten'}
         </button>
       </div>
     </div>
