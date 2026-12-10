@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabaseClient';
-import { playSound } from '../utils/sound';
 import '../styles/LieGame.css';
 
 const WRITING_DURATION_MS = 180000; // 3 Minuten (02:59)
+const USED_QUESTIONS_STORAGE_KEY = 'skiduell_lie_used_questions';
 
 function LiveCamVideo({ stream, className = 'cam-bg-video' }) {
   const videoRef = useRef(null);
@@ -17,22 +17,12 @@ function LiveCamVideo({ stream, className = 'cam-bg-video' }) {
   return <video ref={videoRef} autoPlay playsInline muted className={className} />;
 }
 
-function shuffleArray(arr) {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
-
 export default function LieGameHost({
   room,
   setRoom,
   players,
   setPlayers,
   profile,
-  soundEnabled,
   hostStream,
   remoteStreams,
   isHostCamOn,
@@ -48,7 +38,7 @@ export default function LieGameHost({
   const [timeLeftStr, setTimeLeftStr] = useState('03:00');
 
   const lieState = room?.lie_state || {};
-  const phase = lieState.phase || 'lobby'; // 'writing' | 'voting' | 'reveal_votes' | 'reveal_authors'
+  const phase = lieState.phase || 'lobby'; // 'writing' | 'curating' | 'voting' | 'reveal_votes' | 'reveal_authors'
   const submissions = lieState.submissions || {}; // { [playerId]: "LÜGE" }
   const options = lieState.options || []; // [{ id, text, authorId, isTruth }]
   const votes = lieState.votes || {}; // { [voterId]: optionId }
@@ -75,8 +65,33 @@ export default function LieGameHost({
     return () => clearInterval(interval);
   }, [phase, lieState.endsAt]);
 
+  function getStoredUsedIds() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(USED_QUESTIONS_STORAGE_KEY) || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveStoredUsedIds(ids) {
+    try {
+      localStorage.setItem(USED_QUESTIONS_STORAGE_KEY, JSON.stringify(ids));
+    } catch {
+      // Ignorieren falls Storage voll
+    }
+  }
+
   async function fetchLieQuestions() {
-    const { data } = await supabase.from('lie_questions').select('*').order('created_at', { ascending: false });
+    const { data, error } = await supabase
+      .from('lie_questions')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      alert('DB-Fehler beim Laden der Fragen: ' + error.message);
+      return;
+    }
     setLieQuestions(data || []);
   }
 
@@ -98,22 +113,23 @@ export default function LieGameHost({
     if (data) setRoom(data);
   }
 
-  // Neue Runde mit gewählter oder zufälliger Frage starten
+  // Neue Runde starten – garantiert ohne doppelte Fragen
   async function startRoundWithQuestion(qObj) {
+    const allUsedIds = [...new Set([...(lieState.usedQuestionIds || []), ...getStoredUsedIds()])];
+
     let targetQ = qObj;
     if (!targetQ) {
-      const usedIds = lieState.usedQuestionIds || [];
-      const unused = lieQuestions.filter((q) => !usedIds.includes(q.id));
-      const pool = unused.length > 0 ? unused : lieQuestions;
-      if (pool.length === 0) {
-        alert('Bitte lege erst mindestens eine Frage im Fragen-Editor an!');
+      const unused = lieQuestions.filter((q) => !allUsedIds.includes(q.id));
+      if (unused.length === 0) {
+        alert('Alle Fragen aus dem Pool wurden bereits gespielt! Füge im Fragen-Pool neue hinzu oder setze die gespielten Fragen zurück.');
         setActiveTab('editor');
         return;
       }
-      targetQ = pool[Math.floor(Math.random() * pool.length)];
+      targetQ = unused[Math.floor(Math.random() * unused.length)];
     }
 
-    const usedIds = [...new Set([...(lieState.usedQuestionIds || []), targetQ.id])];
+    const updatedUsedIds = [...new Set([...allUsedIds, targetQ.id])];
+    saveStoredUsedIds(updatedUsedIds);
     setActiveTab('game');
 
     await updateLieState(
@@ -129,41 +145,55 @@ export default function LieGameHost({
         votes: {},
         revealedIds: [],
         pointsAwarded: false,
-        usedQuestionIds: usedIds,
+        usedQuestionIds: updatedUsedIds,
       },
       'board'
     );
   }
 
-  // Alle Lügen + Wahrheit mischen und Voting starten
-  async function moveToVoting() {
-    const rawOptions = [
-      {
-        id: 'truth',
-        text: lieState.truthText,
-        authorId: 'truth',
-        isTruth: true,
-      },
-    ];
-
-    Object.entries(submissions).forEach(([pId, text]) => {
-      if (text && text.trim()) {
-        rawOptions.push({
-          id: `lie_${pId}`,
-          text: text.trim().toUpperCase(),
-          authorId: pId,
-          isTruth: false,
-        });
-      }
+  // Host beendet Schreibphase -> öffnet Einzel-Einblend-Auswahl (curating)
+  async function startCuratingPhase() {
+    await updateLieState({
+      ...lieState,
+      phase: 'curating',
+      options: [],
+      votes: {},
+      revealedIds: [],
+      pointsAwarded: false,
     });
+  }
 
-    const shuffled = shuffleArray(rawOptions);
-    playSound('buzz', soundEnabled);
+  // Host blendet eine einzelne Antwort (Lüge oder Wahrheit) als nächste Karte ein
+  async function addSingleOptionToBoard(candidate) {
+    if (options.some((o) => o.id === candidate.id)) return;
+    const nextOptions = [...options, candidate];
+    await updateLieState({
+      ...lieState,
+      phase: 'curating',
+      options: nextOptions,
+    });
+  }
 
+  // Alle restlichen noch nicht eingeblendeten Antworten auf einmal hinzufügen
+  async function addAllRemainingOptions(candidates) {
+    const missing = candidates.filter((c) => !options.some((o) => o.id === c.id));
+    if (missing.length === 0) return;
+    await updateLieState({
+      ...lieState,
+      phase: 'curating',
+      options: [...options, ...missing],
+    });
+  }
+
+  // Voting auf den Spielergeräten freigeben
+  async function openVotingForPlayers() {
+    if (options.length < 2) {
+      alert('Bitte blende erst mindestens 2 Antwortmöglichkeiten auf dem Board ein!');
+      return;
+    }
     await updateLieState({
       ...lieState,
       phase: 'voting',
-      options: shuffled,
       votes: {},
       revealedIds: [],
       pointsAwarded: false,
@@ -172,7 +202,6 @@ export default function LieGameHost({
 
   // Schritt 1 beim Auflösen: Zeigen, wer für welche Antwort gevotet hat
   async function showVotesStep() {
-    playSound('tick', soundEnabled);
     await updateLieState({
       ...lieState,
       phase: 'reveal_votes',
@@ -185,16 +214,9 @@ export default function LieGameHost({
     if (revealedIds.includes(optId)) return;
 
     const targetOpt = options.find((o) => o.id === optId);
-    if (targetOpt?.isTruth) {
-      playSound('correct', soundEnabled);
-    } else {
-      playSound('wrong', soundEnabled);
-    }
-
     const nextRevealed = [...revealedIds, optId];
     const allRevealed = nextRevealed.length >= options.length;
 
-    // Punkte berechnen, sobald die Wahrheit (oder alle Karten) aufgedeckt wurde
     let updatedPointsAwarded = pointsAwarded;
     if (!pointsAwarded && (targetOpt?.isTruth || allRevealed)) {
       updatedPointsAwarded = true;
@@ -210,7 +232,6 @@ export default function LieGameHost({
   }
 
   async function revealNextUnrevealed() {
-    // Deckt erst die Lügen auf, auf die jemand reingefallen ist, und ganz zum Schluss die Wahrheit
     const unrevealedLies = options.filter((o) => !o.isTruth && !revealedIds.includes(o.id));
     const truthOpt = options.find((o) => o.isTruth && !revealedIds.includes(o.id));
     const nextTarget = unrevealedLies[0] || truthOpt;
@@ -231,10 +252,8 @@ export default function LieGameHost({
       if (!chosenOpt) return;
 
       if (chosenOpt.isTruth) {
-        // +1 Punkt für richtige Antwort gewählt
         deltaMap[voterId] = (deltaMap[voterId] || 0) + 1;
       } else if (chosenOpt.authorId && chosenOpt.authorId !== voterId) {
-        // +2 Punkte für den Erfinder der falschen Antwort
         deltaMap[chosenOpt.authorId] = (deltaMap[chosenOpt.authorId] || 0) + 2;
       }
     });
@@ -286,6 +305,36 @@ export default function LieGameHost({
     await fetchLieQuestions();
   }
 
+  function resetPlayedQuestionsHistory() {
+    saveStoredUsedIds([]);
+    if (room?.id) {
+      updateLieState({ ...lieState, usedQuestionIds: [] }, room.status);
+    }
+    alert('Gespielte Fragen wurden zurückgesetzt – alle Fragen sind wieder verfügbar.');
+  }
+
+  // Alle verfügbaren Kandidaten für die Curating-Auswahl des Hosts
+  const allCandidates = [
+    {
+      id: 'truth',
+      text: lieState.truthText || '',
+      authorId: 'truth',
+      authorName: 'WAHRHEIT',
+      isTruth: true,
+    },
+    ...players
+      .filter((p) => Boolean(submissions[p.id]?.trim()))
+      .map((p) => ({
+        id: `lie_${p.id}`,
+        text: submissions[p.id].trim().toUpperCase(),
+        authorId: p.id,
+        authorName: p.name,
+        isTruth: false,
+      })),
+  ];
+
+  const allUsedIdsSet = new Set([...(lieState.usedQuestionIds || []), ...getStoredUsedIds()]);
+  const unplayedCount = lieQuestions.filter((q) => !allUsedIdsSet.has(q.id)).length;
   const submittedCount = players.filter((p) => Boolean(submissions[p.id])).length;
   const votedCount = players.filter((p) => Boolean(votes[p.id])).length;
   const sortedLeaderboard = [...players].sort((a, b) => b.score - a.score);
@@ -319,7 +368,7 @@ export default function LieGameHost({
             className={activeTab === 'editor' ? 'btn-primary' : 'btn-secondary'}
             onClick={() => setActiveTab('editor')}
           >
-            Fragen-Pool ({lieQuestions.length})
+            Fragen-Pool ({unplayedCount}/{lieQuestions.length} neu)
           </button>
           {room.status !== 'lobby' && room.status !== 'finished' && (
             <button
@@ -336,7 +385,12 @@ export default function LieGameHost({
       {activeTab === 'editor' ? (
         <div className="host-editor-container">
           <form className="editor-card" onSubmit={handleAddLieQuestion} style={{ maxWidth: '640px', margin: '0 auto 20px' }}>
-            <h3>Neue „Wer lügt am besten?“-Frage anlegen</h3>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3>Neue „Wer lügt am besten?“-Frage anlegen</h3>
+              <button type="button" className="btn-secondary" style={{ fontSize: '0.78rem', padding: '6px 10px' }} onClick={resetPlayedQuestionsHistory}>
+                🔄 Gespielte zurücksetzen
+              </button>
+            </div>
             <input
               placeholder="Begriff oder Frage (z. B. WAS IST FISSILITÄT?)"
               value={newPrompt}
@@ -353,32 +407,37 @@ export default function LieGameHost({
           </form>
 
           <div className="editor-categories-grid">
-            {lieQuestions.map((q) => (
-              <div key={q.id} className="editor-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                  <strong style={{ color: '#38bdf8' }}>{q.prompt_text}</strong>
-                  <div style={{ display: 'flex', gap: '6px' }}>
-                    <button
-                      type="button"
-                      className="score-mini-btn"
-                      onClick={() => startRoundWithQuestion(q)}
-                    >
-                      ▶ Spielen
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-delete-small"
-                      onClick={() => handleDeleteLieQuestion(q.id)}
-                    >
-                      ✕
-                    </button>
+            {lieQuestions.map((q) => {
+              const alreadyPlayed = allUsedIdsSet.has(q.id);
+              return (
+                <div key={q.id} className="editor-card" style={{ opacity: alreadyPlayed ? 0.55 : 1 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <strong style={{ color: alreadyPlayed ? '#94a3b8' : '#38bdf8' }}>
+                      {alreadyPlayed ? '✓ ' : ''}{q.prompt_text}
+                    </strong>
+                    <div style={{ display: 'flex', gap: '6px' }}>
+                      <button
+                        type="button"
+                        className="score-mini-btn"
+                        onClick={() => startRoundWithQuestion(q)}
+                      >
+                        ▶ Spielen
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-delete-small"
+                        onClick={() => handleDeleteLieQuestion(q.id)}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                  <div style={{ color: '#22c55e', fontSize: '0.85rem', marginTop: '6px' }}>
+                    Wahrheit: {q.truth_text}
                   </div>
                 </div>
-                <div style={{ color: '#22c55e', fontSize: '0.85rem', marginTop: '6px' }}>
-                  Wahrheit: {q.truth_text}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       ) : room.status === 'finished' ? (
@@ -450,7 +509,7 @@ export default function LieGameHost({
 
           <div className="host-controls">
             <button className="btn-secondary" onClick={() => setActiveTab('editor')}>
-              Fragen bearbeiten ({lieQuestions.length})
+              Fragen bearbeiten ({unplayedCount}/{lieQuestions.length})
             </button>
             <button className="btn-correct" onClick={() => startRoundWithQuestion(null)} disabled={players.length === 0}>
               Runde 1 starten ({players.length} Spieler)
@@ -489,7 +548,7 @@ export default function LieGameHost({
             </div>
           </div>
 
-          {/* MITTELTEIL: ENTWEDER TIMER + AVATARE (WRITING) ODER 2-SPALTEN-ANTWORTEN (VOTING / REVEAL) */}
+          {/* MITTELTEIL */}
           {phase === 'writing' ? (
             <div className="lie-writing-card">
               <div className="lie-big-timer">{timeLeftStr}</div>
@@ -516,13 +575,14 @@ export default function LieGameHost({
                 <span style={{ color: '#94a3b8', fontSize: '0.88rem' }}>
                   Eingereicht: {submittedCount} / {players.length}
                 </span>
-                <button className="btn-primary" onClick={moveToVoting}>
-                  Antworten anzeigen & Voting starten →
+                <button className="btn-primary" onClick={startCuratingPhase}>
+                  Antworten einzeln einblenden →
                 </button>
               </div>
             </div>
           ) : (
             <div className="lie-options-area">
+              {/* BEREITS AUF DEM BOARD EINGEBLENDETE ANTWORTEN */}
               <div className="lie-options-grid">
                 {options.map((opt) => {
                   const isRevealed = revealedIds.includes(opt.id);
@@ -551,17 +611,12 @@ export default function LieGameHost({
                         )}
                       </div>
 
-                      {/* MITTE: Antworttext (+ kleiner Autorenname nach dem Aufdecken) */}
+                      {/* MITTE: NUR der saubere Antworttext */}
                       <div className="lie-option-text-wrap">
                         <div className="lie-option-text">{opt.text}</div>
-                        {isRevealed && (
-                          <div className="lie-option-subauthor">
-                            {opt.isTruth ? '✔ DIE WAHRHEIT (+1 Pkt. für Rater)' : `Lüge von ${author?.name || 'Spieler'} (+2 Pkt. pro Vote)`}
-                          </div>
-                        )}
                       </div>
 
-                      {/* RECHTS: Runde Profilbilder der Voter (erscheinen beim Reveal-Schritt) */}
+                      {/* RECHTS: Runde Profilbilder der Voter */}
                       {showVoters && voters.length > 0 && (
                         <div className="lie-voters-cluster">
                           {voters.map((v) =>
@@ -580,8 +635,68 @@ export default function LieGameHost({
                 })}
               </div>
 
+              {/* HOST-AUSWAHLBOX ZUM EINZELNEN EINBLENDEN (nur während phase === 'curating') */}
+              {phase === 'curating' && (
+                <div style={{
+                  background: 'rgba(15, 23, 42, 0.92)',
+                  border: '1px solid rgba(56, 189, 248, 0.35)',
+                  borderRadius: '14px',
+                  padding: '12px 16px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                    <span style={{ fontSize: '0.84rem', color: '#93c5fd', fontWeight: 700 }}>
+                      Klicke eine Antwort an, um sie in deiner Wunsch-Reihenfolge einzublenden ({options.length}/{allCandidates.length}):
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      style={{ fontSize: '0.78rem', padding: '5px 10px' }}
+                      onClick={() => addAllRemainingOptions(allCandidates)}
+                    >
+                      Alle restlichen einblenden
+                    </button>
+                  </div>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    {allCandidates.map((cand) => {
+                      const alreadyShown = options.some((o) => o.id === cand.id);
+                      return (
+                        <button
+                          key={cand.id}
+                          type="button"
+                          disabled={alreadyShown}
+                          onClick={() => addSingleOptionToBoard(cand)}
+                          style={{
+                            padding: '8px 12px',
+                            borderRadius: '10px',
+                            border: cand.isTruth ? '1px solid #22c55e' : '1px solid #475569',
+                            background: alreadyShown ? 'rgba(30, 41, 59, 0.4)' : cand.isTruth ? 'rgba(22, 163, 74, 0.22)' : '#1e293b',
+                            color: alreadyShown ? '#64748b' : '#f8fafc',
+                            fontSize: '0.82rem',
+                            fontWeight: 800,
+                            cursor: alreadyShown ? 'default' : 'pointer',
+                          }}
+                        >
+                          {alreadyShown ? '✓ ' : '+ '}
+                          [{cand.authorName}] {cand.text}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* HOST STEUERUNG UNTER DEN ANTWORTEN */}
               <div className="lie-host-action-bar">
+                {phase === 'curating' && (
+                  <button className="btn-correct" onClick={openVotingForPlayers} disabled={options.length < 2}>
+                    Voting für Spieler freigeben →
+                  </button>
+                )}
+
                 {phase === 'voting' && (
                   <>
                     <span style={{ color: '#94a3b8', fontSize: '0.9rem' }}>
@@ -628,7 +743,6 @@ export default function LieGameHost({
               key={p.id}
               className={`player-score-card cam-style team-border-${colorSlot}`}
             >
-              {/* Status-Icons oben links (Brief = Lüge geschrieben) & oben rechts (Haken = gevotet) */}
               {hasSubmitted && (
                 <div className="lie-cam-status-icon left" title="Lüge eingereicht">
                   ✉️

@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabaseClient';
-import { playSound } from '../utils/sound';
 import LobbyWaitingRoom from './LobbyWaitingRoom';
 import '../styles/LieGame.css';
 
@@ -22,7 +21,6 @@ export default function LieGamePlayer({
   me,
   allPlayers,
   playerId,
-  soundEnabled,
   myCamStream,
   remoteStreams,
   isCamOn,
@@ -42,7 +40,6 @@ export default function LieGamePlayer({
   const mySubmission = submissions[playerId] || '';
   const myVote = votes[playerId] || '';
 
-  // Eingabefeld bei neuer Runde leeren
   useEffect(() => {
     setLieInput('');
   }, [lieState.round]);
@@ -52,14 +49,12 @@ export default function LieGamePlayer({
     const cleaned = lieInput.trim().toUpperCase();
     if (!cleaned || submitting) return;
 
-    // Schutz: Wenn jemand zufällig exakt die echte Lösung eintippt!
     if (cleaned === (lieState.truthText || '').trim().toUpperCase()) {
       alert('Das ist tatsächlich die ECHTE Antwort! Denk dir bitte eine eigene Lüge aus 😉');
       return;
     }
 
     setSubmitting(true);
-    playSound('tick', soundEnabled);
 
     const { data: freshRoom } = await supabase.from('rooms').select('lie_state').eq('id', room.id).single();
     const latestState = freshRoom?.lie_state || lieState;
@@ -87,10 +82,9 @@ export default function LieGamePlayer({
   async function handleCastVote(optionId) {
     if (phase !== 'voting' || submitting) return;
     const targetOpt = options.find((o) => o.id === optionId);
-    if (!targetOpt || targetOpt.authorId === playerId) return; // Eigene Lüge nicht wählbar
+    if (!targetOpt || targetOpt.authorId === playerId) return;
 
     setSubmitting(true);
-    playSound('buzz', soundEnabled);
 
     const { data: freshRoom } = await supabase.from('rooms').select('lie_state').eq('id', room.id).single();
     const latestState = freshRoom?.lie_state || lieState;
@@ -157,7 +151,6 @@ export default function LieGamePlayer({
           </div>
         </main>
       ) : room.status === 'lobby' ? (
-        /* Warte-Lobby mit Musikplayer & Arcade-Games */
         <main className="player-lobby-stage">
           <LobbyWaitingRoom
             isTeamMode={false}
@@ -166,7 +159,6 @@ export default function LieGamePlayer({
           />
         </main>
       ) : (
-        /* AKTIVE RUNDE */
         <main className="lie-player-stage">
           {/* Top-Bereich mit Host-Cam (PC) & Frage */}
           <div className="lie-top-header player-view">
@@ -225,8 +217,14 @@ export default function LieGamePlayer({
               )}
             </div>
           ) : (
-            /* PHASE 2 & 3: ANONYMES VOTING & SCHRITTWEISES AUFDECKEN */
+            /* PHASE 2 & 3: EINBLENDEN, ANONYMES VOTING & SCHRITTWEISES AUFDECKEN */
             <div className="lie-options-area">
+              {phase === 'curating' && (
+                <div style={{ textAlign: 'center', color: '#94a3b8', fontSize: '0.88rem', fontWeight: 700, marginBottom: '6px' }}>
+                  Host blendet die Antworten ein...
+                </div>
+              )}
+
               {phase === 'voting' && (
                 <div style={{ textAlign: 'center', color: '#93c5fd', fontSize: '0.88rem', fontWeight: 700, marginBottom: '6px' }}>
                   {myVote ? '✔ Stimme abgegeben! Warte auf Auflösung...' : 'Tippe auf die Antwort, die du für DIE WAHRHEIT hältst:'}
@@ -264,14 +262,6 @@ export default function LieGamePlayer({
 
                       <div className="lie-option-text-wrap">
                         <div className="lie-option-text">{opt.text}</div>
-                        {isOwnLie && phase === 'voting' && (
-                          <div className="lie-option-subauthor">Deine eigene Lüge</div>
-                        )}
-                        {isRevealed && (
-                          <div className="lie-option-subauthor">
-                            {opt.isTruth ? '✔ DIE WAHRHEIT' : `Lüge von ${author?.name || 'Spieler'}`}
-                          </div>
-                        )}
                       </div>
 
                       {showVoters && voters.length > 0 && (
