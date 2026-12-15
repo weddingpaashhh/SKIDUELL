@@ -41,6 +41,10 @@ export default function LieGameHost({
   // Vom Host vorbereitete 12er-Playlist (Array von Question-IDs)
   const [selectedQueueIds, setSelectedQueueIds] = useState([]);
 
+  // Host-Bearbeitung eingereichter Spieler-Antworten (Rechtschreibfehler korrigieren etc.)
+  const [editingPlayerId, setEditingPlayerId] = useState(null);
+  const [editingText, setEditingText] = useState('');
+
   const lieState = room?.lie_state || {};
   const phase = lieState.phase || 'lobby'; // 'writing' | 'curating' | 'voting' | 'reveal_votes' | 'reveal_authors'
   const submissions = lieState.submissions || {}; // { [playerId]: "LÜGE" }
@@ -49,7 +53,6 @@ export default function LieGameHost({
   const revealedIds = lieState.revealedIds || [];
   const pointsAwarded = Boolean(lieState.pointsAwarded);
 
-  // Aktive 12er-Queue aus dem Raum-State (falls Runde bereits läuft) oder lokale Vorbereitung
   const activeQueueIds = Array.isArray(lieState.plannedQuestionIds) && lieState.plannedQuestionIds.length > 0
     ? lieState.plannedQuestionIds
     : selectedQueueIds;
@@ -60,12 +63,16 @@ export default function LieGameHost({
     fetchLieQuestions();
   }, []);
 
-  // Falls im Raum bereits eine Queue gespeichert ist, lokal synchron halten
   useEffect(() => {
     if (Array.isArray(lieState.plannedQuestionIds) && lieState.plannedQuestionIds.length > 0 && selectedQueueIds.length === 0) {
       setSelectedQueueIds(lieState.plannedQuestionIds);
     }
   }, [lieState.plannedQuestionIds]);
+
+  useEffect(() => {
+    setEditingPlayerId(null);
+    setEditingText('');
+  }, [lieState.round, phase]);
 
   // 3-Minuten Countdown während der Schreibphase
   useEffect(() => {
@@ -112,7 +119,6 @@ export default function LieGameHost({
     }
     const list = data || [];
     setLieQuestions(list);
-    // Entferne eventuell gelöschte IDs aus der Vorauswahl
     setSelectedQueueIds((prev) => prev.filter((id) => list.some((q) => q.id === id)));
   }
 
@@ -132,6 +138,47 @@ export default function LieGameHost({
       return;
     }
     if (data) setRoom(data);
+  }
+
+  // --- HOST-BEARBEITUNG VON EINGEREICHTEN ANTWORTEN ---
+  function startEditingSubmission(pId, currentText) {
+    setEditingPlayerId(pId);
+    setEditingText(currentText || '');
+  }
+
+  async function saveEditedSubmission(pId) {
+    const cleaned = editingText.trim().toUpperCase();
+    if (!cleaned) return;
+
+    // Frischen State aus DB holen, damit keine zeitgleich eingereichte Antwort überschrieben wird
+    const { data: freshRoom } = await supabase
+      .from('rooms')
+      .select('lie_state')
+      .eq('id', room.id)
+      .single();
+
+    const latestState = freshRoom?.lie_state || lieState;
+    const nextSubmissions = {
+      ...(latestState.submissions || {}),
+      [pId]: cleaned,
+    };
+
+    // Falls die Option bereits auf dem Board eingeblendet wurde, dort ebenfalls direkt aktualisieren
+    const nextOptions = (latestState.options || []).map((opt) =>
+      opt.authorId === pId ? { ...opt, text: cleaned } : opt
+    );
+
+    await updateLieState(
+      {
+        ...latestState,
+        submissions: nextSubmissions,
+        options: nextOptions,
+      },
+      room.status
+    );
+
+    setEditingPlayerId(null);
+    setEditingText('');
   }
 
   // --- 12ER-PLAYLIST HELPER ---
@@ -177,11 +224,9 @@ export default function LieGameHost({
     setSelectedQueueIds(pickedIds);
   }
 
-  // Startet die komplette vorbereitete 12er-Runde bei Frage 1
   async function startPlannedMatch() {
     let queueIds = [...selectedQueueIds];
 
-    // Falls der Host noch nichts manuell ausgewählt hat, automatisch 12 ungespielte Fragen ziehen
     if (queueIds.length === 0) {
       const allUsedIds = new Set([...(lieState.usedQuestionIds || []), ...getStoredUsedIds()]);
       const unused = lieQuestions.filter((q) => !allUsedIds.has(q.id));
@@ -230,7 +275,6 @@ export default function LieGameHost({
     );
   }
 
-  // Nächste Frage aus der 12er-Queue starten (oder einzelnes Sofort-Starten aus dem Editor)
   async function startNextPlannedRound(manualSingleQ = null) {
     if (manualSingleQ) {
       const allUsedIds = [...new Set([...(lieState.usedQuestionIds || []), ...getStoredUsedIds(), manualSingleQ.id])];
@@ -298,7 +342,6 @@ export default function LieGameHost({
     );
   }
 
-  // Host beendet Schreibphase -> öffnet Einzel-Einblend-Auswahl (curating)
   async function startCuratingPhase() {
     await updateLieState({
       ...lieState,
@@ -310,7 +353,6 @@ export default function LieGameHost({
     });
   }
 
-  // Host blendet eine einzelne Antwort (Lüge oder Wahrheit) als nächste Karte ein
   async function addSingleOptionToBoard(candidate) {
     if (options.some((o) => o.id === candidate.id)) return;
     const nextOptions = [...options, candidate];
@@ -321,7 +363,6 @@ export default function LieGameHost({
     });
   }
 
-  // Alle restlichen noch nicht eingeblendeten Antworten auf einmal hinzufügen
   async function addAllRemainingOptions(candidates) {
     const missing = candidates.filter((c) => !options.some((o) => o.id === c.id));
     if (missing.length === 0) return;
@@ -332,7 +373,6 @@ export default function LieGameHost({
     });
   }
 
-  // Voting auf den Spielergeräten freigeben
   async function openVotingForPlayers() {
     if (options.length < 2) {
       alert('Bitte blende erst mindestens 2 Antwortmöglichkeiten auf dem Board ein!');
@@ -347,7 +387,6 @@ export default function LieGameHost({
     });
   }
 
-  // Schritt 1 beim Auflösen: Zeigen, wer für welche Antwort gevotet hat
   async function showVotesStep() {
     await updateLieState({
       ...lieState,
@@ -355,7 +394,6 @@ export default function LieGameHost({
     });
   }
 
-  // Schritt 2 beim Auflösen: Einzelne Antwort anklicken -> Autor oder Wahrheit aufdecken
   async function revealSingleOption(optId) {
     if (phase !== 'reveal_votes' && phase !== 'reveal_authors') return;
     if (revealedIds.includes(optId)) return;
@@ -387,7 +425,6 @@ export default function LieGameHost({
     }
   }
 
-  // Punktevergabe: +1 für Wahrheit erraten, +2 pro Spieler der eigene Lüge wählt
   async function calculateAndAwardRoundPoints() {
     const deltaMap = {};
     players.forEach((p) => {
@@ -449,7 +486,6 @@ export default function LieGameHost({
     setNewPrompt('');
     setNewTruth('');
     await fetchLieQuestions();
-    // Neu angelegte Frage direkt mit in die 12er-Auswahl aufnehmen, falls noch Platz ist
     if (data && selectedQueueIds.length < MAX_ROUND_QUESTIONS) {
       setSelectedQueueIds((prev) => [...prev, data.id]);
     }
@@ -469,7 +505,6 @@ export default function LieGameHost({
     alert('Gespielte Fragen wurden zurückgesetzt – alle Fragen sind wieder verfügbar.');
   }
 
-  // Alle verfügbaren Kandidaten für die Curating-Auswahl des Hosts
   const allCandidates = [
     {
       id: 'truth',
@@ -541,7 +576,6 @@ export default function LieGameHost({
       {/* FRAGEN-EDITOR & 12ER-PLAYLIST TAB */}
       {activeTab === 'editor' ? (
         <div className="host-editor-container">
-          {/* AUSGEWÄHLTE 12ER-PLAYLIST OBEN */}
           <div className="editor-card" style={{ maxWidth: '960px', margin: '0 auto 20px', borderColor: '#38bdf8' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
               <div>
@@ -620,7 +654,6 @@ export default function LieGameHost({
             )}
           </div>
 
-          {/* NEUE FRAGE ERSTELLEN */}
           <form className="editor-card" onSubmit={handleAddLieQuestion} style={{ maxWidth: '960px', margin: '0 auto 20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h3>Neue „Wer lügt am besten?“-Frage anlegen</h3>
@@ -643,7 +676,6 @@ export default function LieGameHost({
             </button>
           </form>
 
-          {/* GESAMTER FRAGEN-POOL ZUM ANKLICKEN */}
           <div className="editor-categories-grid">
             {lieQuestions.map((q) => {
               const alreadyPlayed = allUsedIdsSet.has(q.id);
@@ -826,6 +858,100 @@ export default function LieGameHost({
                 })}
               </div>
 
+              {/* HOST-ONLY LIVE-EINSICHT & RECHTSCHREIBKORREKTUR */}
+              <div
+                style={{
+                  width: '100%',
+                  maxWidth: '680px',
+                  background: 'rgba(15, 23, 42, 0.78)',
+                  border: '1px solid rgba(56, 189, 248, 0.28)',
+                  borderRadius: '12px',
+                  padding: '10px 14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px',
+                  textAlign: 'left',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem', color: '#93c5fd', fontWeight: 800 }}>
+                  <span>🔒 HOST-ANSICHT (LIVE-EINGÄNGE & KORREKTUR)</span>
+                  <span style={{ color: '#4ade80' }}>WAHRHEIT: {lieState.truthText}</span>
+                </div>
+
+                {players.map((p) => {
+                  const subText = submissions[p.id] || '';
+                  const isEditing = editingPlayerId === p.id;
+
+                  return (
+                    <div
+                      key={p.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        padding: '6px 10px',
+                        borderRadius: '8px',
+                        background: 'rgba(30, 41, 59, 0.7)',
+                        fontSize: '0.84rem',
+                      }}
+                    >
+                      <strong style={{ color: '#38bdf8', minWidth: '95px' }}>{p.name}:</strong>
+
+                      {isEditing ? (
+                        <div style={{ display: 'flex', flex: 1, gap: '6px' }}>
+                          <input
+                            className="lie-text-input"
+                            style={{ padding: '5px 9px', fontSize: '0.84rem', flex: 1 }}
+                            value={editingText}
+                            onChange={(e) => setEditingText(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                saveEditedSubmission(p.id);
+                              } else if (e.key === 'Escape') {
+                                setEditingPlayerId(null);
+                              }
+                            }}
+                            autoFocus
+                          />
+                          <button
+                            type="button"
+                            className="btn-correct"
+                            style={{ padding: '4px 10px', fontSize: '0.78rem' }}
+                            onClick={() => saveEditedSubmission(p.id)}
+                          >
+                            ✔
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-delete-small"
+                            onClick={() => setEditingPlayerId(null)}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ) : subText ? (
+                        <div style={{ display: 'flex', flex: 1, justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                          <span style={{ color: '#f8fafc', fontWeight: 700 }}>{subText}</span>
+                          <button
+                            type="button"
+                            className="score-mini-btn"
+                            style={{ padding: '3px 8px', fontSize: '0.75rem' }}
+                            onClick={() => startEditingSubmission(p.id, subText)}
+                            title="Rechtschreibfehler korrigieren"
+                          >
+                            ✏️ Bearbeiten
+                          </button>
+                        </div>
+                      ) : (
+                        <span style={{ color: '#64748b', fontStyle: 'italic', flex: 1 }}>schreibt noch...</span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
               <div className="lie-host-action-bar">
                 <span style={{ color: '#94a3b8', fontSize: '0.88rem' }}>
                   Eingereicht: {submittedCount} / {players.length}
@@ -853,7 +979,6 @@ export default function LieGameHost({
                       onClick={() => isClickable && revealSingleOption(opt.id)}
                       title={isClickable && !isRevealed ? 'Klicken zum Aufdecken' : ''}
                     >
-                      {/* LINKS: Fragezeichen oder aufgedecktes Profilbild / Grüner Haken */}
                       <div className={`lie-left-slot ${isRevealed ? (opt.isTruth ? 'truth-slot' : 'author-slot') : ''}`}>
                         {!isRevealed ? (
                           <span>?</span>
@@ -866,12 +991,10 @@ export default function LieGameHost({
                         )}
                       </div>
 
-                      {/* MITTE: NUR der saubere Antworttext */}
                       <div className="lie-option-text-wrap">
                         <div className="lie-option-text">{opt.text}</div>
                       </div>
 
-                      {/* RECHTS: Runde Profilbilder der Voter */}
                       {showVoters && voters.length > 0 && (
                         <div className="lie-voters-cluster">
                           {voters.map((v) =>
@@ -890,7 +1013,7 @@ export default function LieGameHost({
                 })}
               </div>
 
-              {/* HOST-AUSWAHLBOX ZUM EINZELNEN EINBLENDEN (nur während phase === 'curating') */}
+              {/* HOST-AUSWAHLBOX ZUM EINZELNEN EINBLENDEN & BEARBEITEN (nur während phase === 'curating') */}
               {phase === 'curating' && (
                 <div style={{
                   background: 'rgba(15, 23, 42, 0.92)',
@@ -915,29 +1038,72 @@ export default function LieGameHost({
                     </button>
                   </div>
 
+                  {/* Inline-Editor falls der Host in der Curating-Phase noch etwas korrigiert */}
+                  {editingPlayerId && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#1e293b', padding: '8px 10px', borderRadius: '10px' }}>
+                      <span style={{ fontSize: '0.8rem', color: '#38bdf8', fontWeight: 800 }}>
+                        Korrektur ({players.find((p) => p.id === editingPlayerId)?.name}):
+                      </span>
+                      <input
+                        className="lie-text-input"
+                        style={{ padding: '6px 10px', fontSize: '0.85rem', flex: 1 }}
+                        value={editingText}
+                        onChange={(e) => setEditingText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            saveEditedSubmission(editingPlayerId);
+                          } else if (e.key === 'Escape') {
+                            setEditingPlayerId(null);
+                          }
+                        }}
+                        autoFocus
+                      />
+                      <button type="button" className="btn-correct" style={{ padding: '6px 12px', fontSize: '0.8rem' }} onClick={() => saveEditedSubmission(editingPlayerId)}>
+                        Speichern
+                      </button>
+                      <button type="button" className="btn-delete-small" onClick={() => setEditingPlayerId(null)}>
+                        ✕
+                      </button>
+                    </div>
+                  )}
+
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                     {allCandidates.map((cand) => {
                       const alreadyShown = options.some((o) => o.id === cand.id);
                       return (
-                        <button
-                          key={cand.id}
-                          type="button"
-                          disabled={alreadyShown}
-                          onClick={() => addSingleOptionToBoard(cand)}
-                          style={{
-                            padding: '8px 12px',
-                            borderRadius: '10px',
-                            border: cand.isTruth ? '1px solid #22c55e' : '1px solid #475569',
-                            background: alreadyShown ? 'rgba(30, 41, 59, 0.4)' : cand.isTruth ? 'rgba(22, 163, 74, 0.22)' : '#1e293b',
-                            color: alreadyShown ? '#64748b' : '#f8fafc',
-                            fontSize: '0.82rem',
-                            fontWeight: 800,
-                            cursor: alreadyShown ? 'default' : 'pointer',
-                          }}
-                        >
-                          {alreadyShown ? '✓ ' : '+ '}
-                          [{cand.authorName}] {cand.text}
-                        </button>
+                        <div key={cand.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                          <button
+                            type="button"
+                            disabled={alreadyShown}
+                            onClick={() => addSingleOptionToBoard(cand)}
+                            style={{
+                              padding: '8px 12px',
+                              borderRadius: '10px',
+                              border: cand.isTruth ? '1px solid #22c55e' : '1px solid #475569',
+                              background: alreadyShown ? 'rgba(30, 41, 59, 0.4)' : cand.isTruth ? 'rgba(22, 163, 74, 0.22)' : '#1e293b',
+                              color: alreadyShown ? '#64748b' : '#f8fafc',
+                              fontSize: '0.82rem',
+                              fontWeight: 800,
+                              cursor: alreadyShown ? 'default' : 'pointer',
+                            }}
+                          >
+                            {alreadyShown ? '✓ ' : '+ '}
+                            [{cand.authorName}] {cand.text}
+                          </button>
+
+                          {!cand.isTruth && (
+                            <button
+                              type="button"
+                              className="score-mini-btn"
+                              style={{ padding: '7px 8px', fontSize: '0.78rem' }}
+                              onClick={() => startEditingSubmission(cand.authorId, cand.text)}
+                              title="Antwort bearbeiten"
+                            >
+                              ✏️
+                            </button>
+                          )}
+                        </div>
                       );
                     })}
                   </div>
