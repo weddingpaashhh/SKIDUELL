@@ -29,6 +29,7 @@ export default function LieGamePlayer({
   const navigate = useNavigate();
   const [lieInput, setLieInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [timeLeftStr, setTimeLeftStr] = useState('03:00');
 
   const lieState = room?.lie_state || {};
   const phase = lieState.phase || 'lobby';
@@ -37,12 +38,33 @@ export default function LieGamePlayer({
   const votes = lieState.votes || {};
   const revealedIds = lieState.revealedIds || [];
 
+  const currentRound = lieState.round || 1;
+  const totalRounds = lieState.totalRounds || (Array.isArray(lieState.plannedQuestionIds) ? lieState.plannedQuestionIds.length : null);
+
   const mySubmission = submissions[playerId] || '';
   const myVote = votes[playerId] || '';
 
   useEffect(() => {
     setLieInput('');
   }, [lieState.round]);
+
+  // Synchroner 3-Minuten-Countdown für die Spieler (exakt wie beim Host)
+  useEffect(() => {
+    if (phase !== 'writing' || !lieState.endsAt) {
+      setTimeLeftStr('03:00');
+      return;
+    }
+    const updateTimer = () => {
+      const rem = Math.max(0, new Date(lieState.endsAt).getTime() - Date.now());
+      const totalSecs = Math.ceil(rem / 1000);
+      const mins = String(Math.floor(totalSecs / 60)).padStart(2, '0');
+      const secs = String(totalSecs % 60).padStart(2, '0');
+      setTimeLeftStr(`${mins}:${secs}`);
+    };
+    updateTimer();
+    const interval = setInterval(updateTimer, 250);
+    return () => clearInterval(interval);
+  }, [phase, lieState.endsAt]);
 
   async function handleSubmitLie(e) {
     e.preventDefault();
@@ -109,6 +131,7 @@ export default function LieGamePlayer({
     setSubmitting(false);
   }
 
+  const submittedCount = allPlayers.filter((p) => Boolean(submissions[p.id])).length;
   const sortedRank = [...allPlayers].sort((a, b) => b.score - a.score).findIndex((p) => p.id === playerId) + 1;
   const hostCamStream = remoteStreams['host'];
 
@@ -173,7 +196,9 @@ export default function LieGamePlayer({
             </div>
 
             <div className="lie-question-banner">
-              <div className="lie-round-tag">RUNDE {lieState.round || 1}</div>
+              <div className="lie-round-tag">
+                RUNDE {currentRound}{totalRounds ? ` / ${totalRounds}` : ''}
+              </div>
               <div className="lie-prompt-heading">{lieState.promptText}</div>
             </div>
 
@@ -185,32 +210,55 @@ export default function LieGamePlayer({
             </div>
           </div>
 
-          {/* PHASE 1: LÜGE EINGEBEN */}
+          {/* PHASE 1: LÜGE EINGEBEN + TIMER & SPIELER-AVATARE */}
           {phase === 'writing' ? (
-            <div className="lie-player-input-card">
+            <div className="lie-writing-card" style={{ width: '100%' }}>
+              {/* Großer Timer wie auf der Host-Stage */}
+              <div className="lie-big-timer">{timeLeftStr}</div>
+
+              {/* Spieler-Avatare mit Status (farbig = eingereicht, grau = schreibt noch) */}
+              <div className="lie-avatar-status-row">
+                {allPlayers.map((p) => {
+                  const hasSubmitted = Boolean(submissions[p.id]);
+                  return (
+                    <div key={p.id} className={`lie-status-avatar-item ${hasSubmitted ? 'ready' : 'waiting'}`}>
+                      {p.avatar_url ? (
+                        <img src={p.avatar_url} alt={p.name} className="lie-circle-avatar" />
+                      ) : (
+                        <div className="lie-circle-avatar fallback">
+                          {p.name.charAt(0).toUpperCase()}
+                        </div>
+                      )}
+                      <span>{p.name.toUpperCase()}</span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div style={{ color: '#94a3b8', fontSize: '0.84rem', fontWeight: 700 }}>
+                Eingereicht: {submittedCount} / {allPlayers.length}
+              </div>
+
+              {/* Eingabefeld oder Bestätigung darunter */}
               {mySubmission ? (
-                <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <div style={{ fontSize: '2rem' }}>✉️✅</div>
-                  <strong style={{ color: '#22c55e', fontSize: '1.1rem' }}>Deine Lüge ist abgeschickt!</strong>
+                <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '6px' }}>
+                  <strong style={{ color: '#22c55e', fontSize: '1rem' }}>✉️✅ Deine Lüge ist abgeschickt!</strong>
                   <div className="lie-submitted-preview">„{mySubmission}“</div>
-                  <p style={{ color: '#94a3b8', fontSize: '0.85rem' }}>
-                    Warte, bis alle anderen fertig sind...
-                  </p>
                 </div>
               ) : (
-                <form onSubmit={handleSubmitLie} style={{ display: 'flex', flexDirection: 'column', gap: '12px', width: '100%' }}>
-                  <label style={{ fontWeight: 800, color: '#f8fafc', fontSize: '1rem' }}>
-                    Schreibe eine glaubwürdige Lüge:
-                  </label>
+                <form
+                  onSubmit={handleSubmitLie}
+                  style={{ display: 'flex', flexDirection: 'column', gap: '10px', width: '100%', maxWidth: '520px', marginTop: '6px' }}
+                >
                   <input
                     className="lie-text-input"
-                    placeholder="Deine Antwort eingeben..."
+                    placeholder="Schreibe eine glaubwürdige Lüge..."
                     value={lieInput}
                     onChange={(e) => setLieInput(e.target.value)}
                     maxLength={90}
                     required
                   />
-                  <button type="submit" className="btn-correct" style={{ padding: '14px', fontSize: '1rem' }} disabled={submitting}>
+                  <button type="submit" className="btn-correct" style={{ padding: '13px', fontSize: '0.98rem' }} disabled={submitting}>
                     Lüge abschicken ✉️
                   </button>
                 </form>
@@ -220,14 +268,26 @@ export default function LieGamePlayer({
             /* PHASE 2 & 3: EINBLENDEN, ANONYMES VOTING & SCHRITTWEISES AUFDECKEN */
             <div className="lie-options-area">
               {phase === 'curating' && (
-                <div style={{ textAlign: 'center', color: '#94a3b8', fontSize: '0.88rem', fontWeight: 700, marginBottom: '6px' }}>
+                <div style={{ textAlign: 'center', color: '#94a3b8', fontSize: '0.9rem', fontWeight: 700, marginBottom: '8px' }}>
                   Host blendet die Antworten ein...
                 </div>
               )}
 
               {phase === 'voting' && (
-                <div style={{ textAlign: 'center', color: '#93c5fd', fontSize: '0.88rem', fontWeight: 700, marginBottom: '6px' }}>
+                <div style={{ textAlign: 'center', color: '#93c5fd', fontSize: '0.9rem', fontWeight: 700, marginBottom: '8px' }}>
                   {myVote ? '✔ Stimme abgegeben! Warte auf Auflösung...' : 'Tippe auf die Antwort, die du für DIE WAHRHEIT hältst:'}
+                </div>
+              )}
+
+              {phase === 'reveal_votes' && (
+                <div style={{ textAlign: 'center', color: '#facc15', fontSize: '0.92rem', fontWeight: 800, marginBottom: '8px' }}>
+                  📊 Votes aufgedeckt! Host deckt gleich die Antworten auf...
+                </div>
+              )}
+
+              {phase === 'reveal_authors' && (
+                <div style={{ textAlign: 'center', color: '#4ade80', fontSize: '0.92rem', fontWeight: 800, marginBottom: '8px' }}>
+                  👁️ Auflösung ({revealedIds.length} / {options.length} aufgedeckt)
                 </div>
               )}
 
@@ -247,6 +307,11 @@ export default function LieGamePlayer({
                       disabled={phase !== 'voting' || isOwnLie}
                       onClick={() => handleCastVote(opt.id)}
                       className={`lie-option-card player-btn ${isMyChoice ? 'my-vote' : ''} ${isOwnLie ? 'own-lie' : ''} ${isRevealed && opt.isTruth ? 'truth-revealed' : ''}`}
+                      style={
+                        isRevealed && !opt.isTruth
+                          ? { borderColor: 'rgba(239, 68, 68, 0.7)', background: 'rgba(127, 29, 29, 0.28)' }
+                          : undefined
+                      }
                     >
                       <div className={`lie-left-slot ${isRevealed ? (opt.isTruth ? 'truth-slot' : 'author-slot') : ''}`}>
                         {!isRevealed ? (
@@ -260,17 +325,29 @@ export default function LieGamePlayer({
                         )}
                       </div>
 
-                      <div className="lie-option-text-wrap">
+                      <div className="lie-option-text-wrap" style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
                         <div className="lie-option-text">{opt.text}</div>
+                        {isRevealed && (
+                          <div
+                            style={{
+                              fontSize: '0.74rem',
+                              fontWeight: 900,
+                              letterSpacing: '0.04em',
+                              color: opt.isTruth ? '#4ade80' : '#fca5a5',
+                            }}
+                          >
+                            {opt.isTruth ? '✅ DIE WAHRHEIT' : `🤥 LÜGE VON ${(author?.name || 'UNBEKANNT').toUpperCase()}`}
+                          </div>
+                        )}
                       </div>
 
                       {showVoters && voters.length > 0 && (
                         <div className="lie-voters-cluster">
                           {voters.map((v) =>
                             v.avatar_url ? (
-                              <img key={v.id} src={v.avatar_url} alt={v.name} className="lie-voter-mini-avatar" />
+                              <img key={v.id} src={v.avatar_url} alt={v.name} title={v.name} className="lie-voter-mini-avatar" />
                             ) : (
-                              <div key={v.id} className="lie-voter-mini-avatar fallback">
+                              <div key={v.id} title={v.name} className="lie-voter-mini-avatar fallback">
                                 {v.name.charAt(0).toUpperCase()}
                               </div>
                             )
