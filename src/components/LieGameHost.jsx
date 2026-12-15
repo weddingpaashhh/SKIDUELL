@@ -5,6 +5,7 @@ import '../styles/LieGame.css';
 
 const WRITING_DURATION_MS = 180000; // 3 Minuten (02:59)
 const USED_QUESTIONS_STORAGE_KEY = 'skiduell_lie_used_questions';
+const MAX_ROUND_QUESTIONS = 12;
 
 function LiveCamVideo({ stream, className = 'cam-bg-video' }) {
   const videoRef = useRef(null);
@@ -37,6 +38,9 @@ export default function LieGameHost({
   const [newTruth, setNewTruth] = useState('');
   const [timeLeftStr, setTimeLeftStr] = useState('03:00');
 
+  // Vom Host vorbereitete 12er-Playlist (Array von Question-IDs)
+  const [selectedQueueIds, setSelectedQueueIds] = useState([]);
+
   const lieState = room?.lie_state || {};
   const phase = lieState.phase || 'lobby'; // 'writing' | 'curating' | 'voting' | 'reveal_votes' | 'reveal_authors'
   const submissions = lieState.submissions || {}; // { [playerId]: "LÜGE" }
@@ -45,9 +49,23 @@ export default function LieGameHost({
   const revealedIds = lieState.revealedIds || [];
   const pointsAwarded = Boolean(lieState.pointsAwarded);
 
+  // Aktive 12er-Queue aus dem Raum-State (falls Runde bereits läuft) oder lokale Vorbereitung
+  const activeQueueIds = Array.isArray(lieState.plannedQuestionIds) && lieState.plannedQuestionIds.length > 0
+    ? lieState.plannedQuestionIds
+    : selectedQueueIds;
+  const totalRounds = activeQueueIds.length || MAX_ROUND_QUESTIONS;
+  const currentRound = lieState.round || 1;
+
   useEffect(() => {
     fetchLieQuestions();
   }, []);
+
+  // Falls im Raum bereits eine Queue gespeichert ist, lokal synchron halten
+  useEffect(() => {
+    if (Array.isArray(lieState.plannedQuestionIds) && lieState.plannedQuestionIds.length > 0 && selectedQueueIds.length === 0) {
+      setSelectedQueueIds(lieState.plannedQuestionIds);
+    }
+  }, [lieState.plannedQuestionIds]);
 
   // 3-Minuten Countdown während der Schreibphase
   useEffect(() => {
@@ -92,7 +110,10 @@ export default function LieGameHost({
       alert('DB-Fehler beim Laden der Fragen: ' + error.message);
       return;
     }
-    setLieQuestions(data || []);
+    const list = data || [];
+    setLieQuestions(list);
+    // Entferne eventuell gelöschte IDs aus der Vorauswahl
+    setSelectedQueueIds((prev) => prev.filter((id) => list.some((q) => q.id === id)));
   }
 
   async function updateLieState(nextState, nextStatus = 'board') {
@@ -113,39 +134,165 @@ export default function LieGameHost({
     if (data) setRoom(data);
   }
 
-  // Neue Runde starten – garantiert ohne doppelte Fragen
-  async function startRoundWithQuestion(qObj) {
-    const allUsedIds = [...new Set([...(lieState.usedQuestionIds || []), ...getStoredUsedIds()])];
+  // --- 12ER-PLAYLIST HELPER ---
+  function toggleQuestionInQueue(questionId) {
+    setSelectedQueueIds((prev) => {
+      if (prev.includes(questionId)) {
+        return prev.filter((id) => id !== questionId);
+      }
+      if (prev.length >= MAX_ROUND_QUESTIONS) {
+        alert(`Du hast bereits ${MAX_ROUND_QUESTIONS} Fragen ausgewählt! Entferne erst eine, um eine andere zu wählen.`);
+        return prev;
+      }
+      return [...prev, questionId];
+    });
+  }
 
-    let targetQ = qObj;
-    if (!targetQ) {
-      const unused = lieQuestions.filter((q) => !allUsedIds.includes(q.id));
-      if (unused.length === 0) {
-        alert('Alle Fragen aus dem Pool wurden bereits gespielt! Füge im Fragen-Pool neue hinzu oder setze die gespielten Fragen zurück.');
+  function moveQuestionInQueue(index, direction) {
+    setSelectedQueueIds((prev) => {
+      const targetIdx = index + direction;
+      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
+      const copy = [...prev];
+      [copy[index], copy[targetIdx]] = [copy[targetIdx], copy[index]];
+      return copy;
+    });
+  }
+
+  function fillRandom12Queue() {
+    const allUsedIds = new Set([...(lieState.usedQuestionIds || []), ...getStoredUsedIds()]);
+    const unused = lieQuestions.filter((q) => !allUsedIds.has(q.id));
+    const pool = unused.length >= MAX_ROUND_QUESTIONS ? [...unused] : [...lieQuestions];
+
+    if (pool.length === 0) {
+      alert('Keine Fragen in der Datenbank vorhanden!');
+      return;
+    }
+
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+
+    const pickedIds = pool.slice(0, MAX_ROUND_QUESTIONS).map((q) => q.id);
+    setSelectedQueueIds(pickedIds);
+  }
+
+  // Startet die komplette vorbereitete 12er-Runde bei Frage 1
+  async function startPlannedMatch() {
+    let queueIds = [...selectedQueueIds];
+
+    // Falls der Host noch nichts manuell ausgewählt hat, automatisch 12 ungespielte Fragen ziehen
+    if (queueIds.length === 0) {
+      const allUsedIds = new Set([...(lieState.usedQuestionIds || []), ...getStoredUsedIds()]);
+      const unused = lieQuestions.filter((q) => !allUsedIds.has(q.id));
+      const pool = unused.length > 0 ? [...unused] : [...lieQuestions];
+      if (pool.length === 0) {
+        alert('Bitte lege erst Fragen im Fragen-Pool an!');
         setActiveTab('editor');
         return;
       }
-      targetQ = unused[Math.floor(Math.random() * unused.length)];
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      queueIds = pool.slice(0, MAX_ROUND_QUESTIONS).map((q) => q.id);
+      setSelectedQueueIds(queueIds);
     }
 
-    const updatedUsedIds = [...new Set([...allUsedIds, targetQ.id])];
-    saveStoredUsedIds(updatedUsedIds);
+    const firstQuestion = lieQuestions.find((q) => q.id === queueIds[0]);
+    if (!firstQuestion) {
+      alert('Die erste ausgewählte Frage konnte nicht geladen werden.');
+      return;
+    }
+
+    const allUsedIds = [...new Set([...(lieState.usedQuestionIds || []), ...getStoredUsedIds(), firstQuestion.id])];
+    saveStoredUsedIds(allUsedIds);
     setActiveTab('game');
 
     await updateLieState(
       {
-        round: (lieState.round || 0) + 1,
+        round: 1,
+        totalRounds: queueIds.length,
+        plannedQuestionIds: queueIds,
         phase: 'writing',
-        questionId: targetQ.id,
-        promptText: targetQ.prompt_text.toUpperCase(),
-        truthText: targetQ.truth_text.toUpperCase(),
+        questionId: firstQuestion.id,
+        promptText: firstQuestion.prompt_text.toUpperCase(),
+        truthText: firstQuestion.truth_text.toUpperCase(),
         endsAt: new Date(Date.now() + WRITING_DURATION_MS).toISOString(),
         submissions: {},
         options: [],
         votes: {},
         revealedIds: [],
         pointsAwarded: false,
-        usedQuestionIds: updatedUsedIds,
+        usedQuestionIds: allUsedIds,
+      },
+      'board'
+    );
+  }
+
+  // Nächste Frage aus der 12er-Queue starten (oder einzelnes Sofort-Starten aus dem Editor)
+  async function startNextPlannedRound(manualSingleQ = null) {
+    if (manualSingleQ) {
+      const allUsedIds = [...new Set([...(lieState.usedQuestionIds || []), ...getStoredUsedIds(), manualSingleQ.id])];
+      saveStoredUsedIds(allUsedIds);
+      setActiveTab('game');
+
+      await updateLieState(
+        {
+          round: 1,
+          totalRounds: 1,
+          plannedQuestionIds: [manualSingleQ.id],
+          phase: 'writing',
+          questionId: manualSingleQ.id,
+          promptText: manualSingleQ.prompt_text.toUpperCase(),
+          truthText: manualSingleQ.truth_text.toUpperCase(),
+          endsAt: new Date(Date.now() + WRITING_DURATION_MS).toISOString(),
+          submissions: {},
+          options: [],
+          votes: {},
+          revealedIds: [],
+          pointsAwarded: false,
+          usedQuestionIds: allUsedIds,
+        },
+        'board'
+      );
+      return;
+    }
+
+    const nextRoundNum = currentRound + 1;
+    if (nextRoundNum > activeQueueIds.length) {
+      await endGameAndSaveStats();
+      return;
+    }
+
+    const nextQuestionId = activeQueueIds[nextRoundNum - 1];
+    const nextQ = lieQuestions.find((q) => q.id === nextQuestionId);
+    if (!nextQ) {
+      alert(`Frage #${nextRoundNum} wurde nicht gefunden.`);
+      return;
+    }
+
+    const allUsedIds = [...new Set([...(lieState.usedQuestionIds || []), ...getStoredUsedIds(), nextQ.id])];
+    saveStoredUsedIds(allUsedIds);
+    setActiveTab('game');
+
+    await updateLieState(
+      {
+        ...lieState,
+        round: nextRoundNum,
+        totalRounds: activeQueueIds.length,
+        plannedQuestionIds: activeQueueIds,
+        phase: 'writing',
+        questionId: nextQ.id,
+        promptText: nextQ.prompt_text.toUpperCase(),
+        truthText: nextQ.truth_text.toUpperCase(),
+        endsAt: new Date(Date.now() + WRITING_DURATION_MS).toISOString(),
+        submissions: {},
+        options: [],
+        votes: {},
+        revealedIds: [],
+        pointsAwarded: false,
+        usedQuestionIds: allUsedIds,
       },
       'board'
     );
@@ -287,10 +434,14 @@ export default function LieGameHost({
   async function handleAddLieQuestion(e) {
     e.preventDefault();
     if (!newPrompt.trim() || !newTruth.trim()) return;
-    const { error } = await supabase.from('lie_questions').insert({
-      prompt_text: newPrompt.trim().toUpperCase(),
-      truth_text: newTruth.trim().toUpperCase(),
-    });
+    const { data, error } = await supabase
+      .from('lie_questions')
+      .insert({
+        prompt_text: newPrompt.trim().toUpperCase(),
+        truth_text: newTruth.trim().toUpperCase(),
+      })
+      .select()
+      .single();
     if (error) {
       alert('Fehler beim Speichern: ' + error.message);
       return;
@@ -298,10 +449,15 @@ export default function LieGameHost({
     setNewPrompt('');
     setNewTruth('');
     await fetchLieQuestions();
+    // Neu angelegte Frage direkt mit in die 12er-Auswahl aufnehmen, falls noch Platz ist
+    if (data && selectedQueueIds.length < MAX_ROUND_QUESTIONS) {
+      setSelectedQueueIds((prev) => [...prev, data.id]);
+    }
   }
 
   async function handleDeleteLieQuestion(id) {
     await supabase.from('lie_questions').delete().eq('id', id);
+    setSelectedQueueIds((prev) => prev.filter((qId) => qId !== id));
     await fetchLieQuestions();
   }
 
@@ -338,6 +494,7 @@ export default function LieGameHost({
   const submittedCount = players.filter((p) => Boolean(submissions[p.id])).length;
   const votedCount = players.filter((p) => Boolean(votes[p.id])).length;
   const sortedLeaderboard = [...players].sort((a, b) => b.score - a.score);
+  const isFinalRound = currentRound >= totalRounds;
 
   return (
     <div className="host-layout lie-host-layout">
@@ -362,13 +519,13 @@ export default function LieGameHost({
             className={activeTab === 'game' ? 'btn-primary' : 'btn-secondary'}
             onClick={() => setActiveTab('game')}
           >
-            Show-Stage
+            Show-Stage {room.status === 'board' ? `(${currentRound}/${totalRounds})` : ''}
           </button>
           <button
             className={activeTab === 'editor' ? 'btn-primary' : 'btn-secondary'}
             onClick={() => setActiveTab('editor')}
           >
-            Fragen-Pool ({unplayedCount}/{lieQuestions.length} neu)
+            Runden-Auswahl ({selectedQueueIds.length}/{MAX_ROUND_QUESTIONS})
           </button>
           {room.status !== 'lobby' && room.status !== 'finished' && (
             <button
@@ -381,14 +538,94 @@ export default function LieGameHost({
         </div>
       </header>
 
-      {/* FRAGEN-EDITOR TAB */}
+      {/* FRAGEN-EDITOR & 12ER-PLAYLIST TAB */}
       {activeTab === 'editor' ? (
         <div className="host-editor-container">
-          <form className="editor-card" onSubmit={handleAddLieQuestion} style={{ maxWidth: '640px', margin: '0 auto 20px' }}>
+          {/* AUSGEWÄHLTE 12ER-PLAYLIST OBEN */}
+          <div className="editor-card" style={{ maxWidth: '960px', margin: '0 auto 20px', borderColor: '#38bdf8' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+              <div>
+                <h3 style={{ color: '#38bdf8', margin: 0 }}>
+                  🎯 Vorbereitete Runde: {selectedQueueIds.length} / {MAX_ROUND_QUESTIONS} Fragen ausgewählt
+                </h3>
+                <p style={{ color: '#94a3b8', fontSize: '0.82rem', margin: '4px 0 0' }}>
+                  Klicke unten im Pool bis zu {MAX_ROUND_QUESTIONS} Fragen an. Diese werden auf der Show-Stage exakt in dieser Reihenfolge gespielt.
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <button type="button" className="btn-secondary" style={{ fontSize: '0.8rem', padding: '7px 12px' }} onClick={fillRandom12Queue}>
+                  🎲 12 zufällige wählen
+                </button>
+                <button type="button" className="btn-secondary" style={{ fontSize: '0.8rem', padding: '7px 12px' }} onClick={() => setSelectedQueueIds([])}>
+                  Auswahl leeren
+                </button>
+                <button
+                  type="button"
+                  className="btn-correct"
+                  style={{ fontSize: '0.85rem', padding: '8px 14px' }}
+                  onClick={startPlannedMatch}
+                  disabled={selectedQueueIds.length === 0}
+                >
+                  ▶ Diese {selectedQueueIds.length} Fragen starten
+                </button>
+              </div>
+            </div>
+
+            {selectedQueueIds.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '12px' }}>
+                {selectedQueueIds.map((qId, idx) => {
+                  const q = lieQuestions.find((item) => item.id === qId);
+                  if (!q) return null;
+                  return (
+                    <div
+                      key={qId}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '10px',
+                        padding: '8px 12px',
+                        borderRadius: '8px',
+                        background: 'rgba(15, 23, 42, 0.85)',
+                        border: '1px solid rgba(56, 189, 248, 0.3)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', overflow: 'hidden' }}>
+                        <span style={{ background: '#0284c7', color: '#fff', fontWeight: 900, borderRadius: '6px', padding: '2px 8px', fontSize: '0.8rem' }}>
+                          #{idx + 1}
+                        </span>
+                        <strong style={{ color: '#f8fafc', fontSize: '0.86rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {q.prompt_text}
+                        </strong>
+                        <span style={{ color: '#22c55e', fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
+                          ({q.truth_text})
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
+                        <button type="button" className="score-mini-btn" onClick={() => moveQuestionInQueue(idx, -1)} disabled={idx === 0}>
+                          ↑
+                        </button>
+                        <button type="button" className="score-mini-btn" onClick={() => moveQuestionInQueue(idx, 1)} disabled={idx === selectedQueueIds.length - 1}>
+                          ↓
+                        </button>
+                        <button type="button" className="btn-delete-small" onClick={() => toggleQuestionInQueue(qId)}>
+                          ✕
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* NEUE FRAGE ERSTELLEN */}
+          <form className="editor-card" onSubmit={handleAddLieQuestion} style={{ maxWidth: '960px', margin: '0 auto 20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h3>Neue „Wer lügt am besten?“-Frage anlegen</h3>
               <button type="button" className="btn-secondary" style={{ fontSize: '0.78rem', padding: '6px 10px' }} onClick={resetPlayedQuestionsHistory}>
-                🔄 Gespielte zurücksetzen
+                🔄 Gespielte zurücksetzen ({unplayedCount}/{lieQuestions.length} neu)
               </button>
             </div>
             <input
@@ -406,22 +643,38 @@ export default function LieGameHost({
             </button>
           </form>
 
+          {/* GESAMTER FRAGEN-POOL ZUM ANKLICKEN */}
           <div className="editor-categories-grid">
             {lieQuestions.map((q) => {
               const alreadyPlayed = allUsedIdsSet.has(q.id);
+              const queueIndex = selectedQueueIds.indexOf(q.id);
+              const isSelected = queueIndex !== -1;
+
               return (
-                <div key={q.id} className="editor-card" style={{ opacity: alreadyPlayed ? 0.55 : 1 }}>
+                <div
+                  key={q.id}
+                  className="editor-card"
+                  onClick={() => toggleQuestionInQueue(q.id)}
+                  style={{
+                    cursor: 'pointer',
+                    opacity: alreadyPlayed && !isSelected ? 0.6 : 1,
+                    borderColor: isSelected ? '#22c55e' : undefined,
+                    background: isSelected ? 'rgba(22, 163, 74, 0.14)' : undefined,
+                  }}
+                >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                    <strong style={{ color: alreadyPlayed ? '#94a3b8' : '#38bdf8' }}>
-                      {alreadyPlayed ? '✓ ' : ''}{q.prompt_text}
+                    <strong style={{ color: isSelected ? '#4ade80' : alreadyPlayed ? '#94a3b8' : '#38bdf8' }}>
+                      {isSelected ? `✓ #${queueIndex + 1} · ` : alreadyPlayed ? '✓ ' : ''}
+                      {q.prompt_text}
                     </strong>
-                    <div style={{ display: 'flex', gap: '6px' }}>
+                    <div style={{ display: 'flex', gap: '6px' }} onClick={(e) => e.stopPropagation()}>
                       <button
                         type="button"
-                        className="score-mini-btn"
-                        onClick={() => startRoundWithQuestion(q)}
+                        className={isSelected ? 'btn-correct' : 'score-mini-btn'}
+                        style={{ padding: '4px 9px', fontSize: '0.78rem' }}
+                        onClick={() => toggleQuestionInQueue(q.id)}
                       >
-                        ▶ Spielen
+                        {isSelected ? `Platz #${queueIndex + 1}` : '+ Wählen'}
                       </button>
                       <button
                         type="button"
@@ -465,10 +718,10 @@ export default function LieGameHost({
             ))}
           </div>
           <div className="host-controls">
-            <button className="btn-primary" onClick={() => startRoundWithQuestion(null)}>
-              Neue Runde starten
+            <button className="btn-secondary" onClick={() => setActiveTab('editor')}>
+              Neue 12 Fragen auswählen
             </button>
-            <button className="btn-secondary" onClick={() => navigate('/')}>
+            <button className="btn-primary" onClick={() => navigate('/')}>
               Zur Startseite
             </button>
           </div>
@@ -509,10 +762,12 @@ export default function LieGameHost({
 
           <div className="host-controls">
             <button className="btn-secondary" onClick={() => setActiveTab('editor')}>
-              Fragen bearbeiten ({unplayedCount}/{lieQuestions.length})
+              12 Fragen auswählen ({selectedQueueIds.length}/{MAX_ROUND_QUESTIONS})
             </button>
-            <button className="btn-correct" onClick={() => startRoundWithQuestion(null)} disabled={players.length === 0}>
-              Runde 1 starten ({players.length} Spieler)
+            <button className="btn-correct" onClick={startPlannedMatch} disabled={players.length === 0}>
+              {selectedQueueIds.length > 0
+                ? `${selectedQueueIds.length}er-Runde starten (${players.length} Spieler)`
+                : `12er-Runde zufällig starten (${players.length} Spieler)`}
             </button>
           </div>
         </div>
@@ -536,7 +791,7 @@ export default function LieGameHost({
             </div>
 
             <div className="lie-question-banner">
-              <div className="lie-round-tag">RUNDE {lieState.round || 1}</div>
+              <div className="lie-round-tag">RUNDE {currentRound} / {totalRounds}</div>
               <div className="lie-prompt-heading">{lieState.promptText}</div>
             </div>
 
@@ -717,9 +972,16 @@ export default function LieGameHost({
                       <button className="btn-correct" onClick={revealNextUnrevealed}>
                         👁️ Nächste aufdecken
                       </button>
+                    ) : isFinalRound ? (
+                      <button
+                        style={{ background: '#f59e0b', color: '#000', padding: '10px 16px', fontWeight: 900 }}
+                        onClick={endGameAndSaveStats}
+                      >
+                        🏆 Zur Siegerehrung ({currentRound}/{totalRounds} fertig)
+                      </button>
                     ) : (
-                      <button className="btn-primary" onClick={() => startRoundWithQuestion(null)}>
-                        Nächste Runde starten →
+                      <button className="btn-primary" onClick={() => startNextPlannedRound(null)}>
+                        Nächste Runde ({currentRound + 1}/{totalRounds}) →
                       </button>
                     )}
                   </>
