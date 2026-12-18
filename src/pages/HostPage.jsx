@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { playSound } from '../utils/sound';
 import { useRoomWebRTC } from '../hooks/useRoomWebRTC';
 import LieGameHost from '../components/LieGameHost';
+import AudioWaveformPlayer from '../components/AudioWaveformPlayer';
 import '../styles/HostPage.css';
 
 const PRIMARY_DURATION_MS = 30000;
@@ -56,6 +57,8 @@ export default function HostPage() {
   const [answerText, setAnswerText] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [audioUrl, setAudioUrl] = useState('');
+  const [uploadingAudio, setUploadingAudio] = useState(false);
 
   // WebRTC Kameras (Host-ID: 'host')
   const { localStream: hostStream, remoteStreams, isCamOn: isHostCamOn, toggleCamera: toggleHostCam } = useRoomWebRTC(
@@ -807,6 +810,29 @@ export default function HostPage() {
     setUploadingImage(false);
   }
 
+  async function handleQuestionAudioUpload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploadingAudio(true);
+    const fileExt = file.name.split('.').pop();
+    const filePath = `a_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${fileExt}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from('question-images')
+      .upload(filePath, file, { upsert: true });
+
+    if (uploadError) {
+      setUploadingAudio(false);
+      alert('Fehler beim Audio-Upload: ' + uploadError.message);
+      return;
+    }
+
+    const { data } = supabase.storage.from('question-images').getPublicUrl(filePath);
+    setAudioUrl(data.publicUrl);
+    setUploadingAudio(false);
+  }
+
   async function handleAddQuestion(e) {
     e.preventDefault();
     const targetCategoryId = selectedCatId || categories[0]?.id;
@@ -827,6 +853,7 @@ export default function HostPage() {
         question_text: questionText.trim(),
         answer_text: answerText.trim(),
         image_url: imageUrl.trim() || null,
+        audio_url: audioUrl.trim() || null,
       })
       .select()
       .single();
@@ -842,6 +869,7 @@ export default function HostPage() {
     setQuestionText('');
     setAnswerText('');
     setImageUrl('');
+    setAudioUrl('');
     await fetchQuestionsAndCategories();
   }
 
@@ -1027,7 +1055,9 @@ export default function HostPage() {
             {categories.map((cat) => {
               const isSelected = builderSelectedIds.includes(cat.id);
               const isOnOtherBoard = otherBoardSelectedIds.includes(cat.id);
-              const qCount = questions.filter((q) => q.category_id === cat.id).length;
+              const qCount = questions.filter(
+                (q) => q.category_id === cat.id && BASE_TIERS.includes(q.points)
+              ).length;
               return (
                 <div
                   key={cat.id}
@@ -1116,6 +1146,34 @@ export default function HostPage() {
                 )}
               </div>
 
+              <div className="editor-image-upload-row">
+                <label className="editor-upload-label">
+                  {uploadingAudio ? 'Lädt Audio...' : '🎵 Audio (MP3/WAV) hochladen'}
+                  <input
+                    type="file"
+                    accept="audio/*"
+                    onChange={handleQuestionAudioUpload}
+                    disabled={uploadingAudio}
+                    style={{ display: 'none' }}
+                  />
+                </label>
+                <input
+                  placeholder="...oder Audio-URL einfügen (optional)"
+                  value={audioUrl}
+                  onChange={(e) => setAudioUrl(e.target.value)}
+                  style={{ flex: 1, minWidth: '180px' }}
+                />
+                {audioUrl && (
+                  <button
+                    type="button"
+                    className="btn-delete-small"
+                    onClick={() => setAudioUrl('')}
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+
               <input
                 placeholder="Richtige Antwort (nur für dich als Host sichtbar)"
                 value={answerText}
@@ -1137,7 +1195,7 @@ export default function HostPage() {
                   </button>
                 </div>
                 {questions
-                  .filter((q) => q.category_id === cat.id)
+                  .filter((q) => q.category_id === cat.id && BASE_TIERS.includes(q.points))
                   .map((q) => (
                     <div key={q.id} className="editor-question-item">
                       <div className="editor-question-top">
@@ -1154,6 +1212,11 @@ export default function HostPage() {
                           className="editor-thumb-preview"
                           style={{ marginTop: '4px' }}
                         />
+                      )}
+                      {q.audio_url && (
+                        <div style={{ fontSize: '0.8rem', color: '#38bdf8', marginTop: '4px' }}>
+                          🎵 Audio angehängt
+                        </div>
                       )}
                       <p style={{ color: '#94a3b8', fontSize: '0.85rem' }}>Antwort: {q.answer_text}</p>
                     </div>
@@ -1285,10 +1348,9 @@ export default function HostPage() {
           </div>
         </div>
       ) : (
-        /* AKTIVES 6x5 JEOPARDY BOARD MIT HOST-CAM OBEN LINKS & TURN-PILLE OBEN RECHTS */
+        /* AKTIVES 6x4 JEOPARDY BOARD MIT HOST-CAM OBEN LINKS & TURN-PILLE OBEN RECHTS */
         <div className="board-wrapper">
           <div className="board-top-bar-cams">
-            {/* Host-Cam Kästchen oben links (nur Desktop) */}
             <div className="host-cam-corner-card desktop-only-cam" onClick={toggleHostCam} title="Klicken um Host-Cam umzuschalten">
               {hostStream ? (
                 <LiveCamVideo stream={hostStream} className="cam-bg-video mirrored" />
@@ -1365,7 +1427,6 @@ export default function HostPage() {
                 {room.is_team_mode ? `T${teamNum}` : `#${idx + 1}`}
               </div>
 
-              {/* Live-Webcam auf Desktop, darunter Profilbild als Fallback */}
               {camStream && (
                 <LiveCamVideo stream={camStream} className="cam-bg-video mirrored desktop-only-cam" />
               )}
@@ -1430,6 +1491,10 @@ export default function HostPage() {
                 className="modal-question-image"
                 onClick={() => setZoomedImageUrl(activeQuestion.image_url)}
               />
+            )}
+
+            {activeQuestion.audio_url && (
+              <AudioWaveformPlayer src={activeQuestion.audio_url} canControl={true} />
             )}
 
             <div className="schmobbin-q-body">{activeQuestion.question_text}</div>

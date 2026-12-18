@@ -6,6 +6,7 @@ import { playSound } from '../utils/sound';
 import { useRoomWebRTC } from '../hooks/useRoomWebRTC';
 import LobbyWaitingRoom from '../components/LobbyWaitingRoom';
 import LieGamePlayer from '../components/LieGamePlayer';
+import AudioWaveformPlayer from '../components/AudioWaveformPlayer';
 import '../styles/PlayerPage.css';
 
 const PRIMARY_DURATION_MS = 30000;
@@ -373,6 +374,10 @@ export default function PlayerPage() {
                 onClick={() => setZoomedImageUrl(activeQuestion.image_url)}
               />
             )}
+
+            {activeQuestion.audio_url && (
+  <AudioWaveformPlayer src={activeQuestion.audio_url} canControl={true} />
+)}
 
             <div className="schmobbin-q-body">{activeQuestion.question_text}</div>
 
