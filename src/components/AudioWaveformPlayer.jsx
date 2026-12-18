@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { supabase } from '../lib/supabaseClient';
 
 function formatTime(secs) {
   if (!Number.isFinite(secs) || secs < 0) return '00:00';
@@ -7,17 +8,19 @@ function formatTime(secs) {
   return `${m}:${s}`;
 }
 
-export default function AudioWaveformPlayer({ src, canControl = true }) {
+export default function AudioWaveformPlayer({ src, roomId, isHost = false }) {
   const audioRef = useRef(null);
   const canvasRef = useRef(null);
   const audioCtxRef = useRef(null);
   const analyserRef = useRef(null);
   const sourceRef = useRef(null);
   const animRef = useRef(null);
+  const channelRef = useRef(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
 
   // Zeichnet die Waveform symmetrisch von der MITTE aus nach links und rechts
   function drawWaveform() {
@@ -36,18 +39,14 @@ export default function AudioWaveformPlayer({ src, canControl = true }) {
       const { width, height } = canvas;
       ctx.clearRect(0, 0, width, height);
 
-      // Gerade Anzahl für saubere Symmetrie (21 links, 21 rechts)
       const halfCount = 21;
       const totalBars = halfCount * 2;
       const gap = 4;
       const barWidth = (width - gap * (totalBars - 1)) / totalBars;
       const centerX = width / 2;
-
-      // Nutze nur die energiereichen unteren ~65% des Spektrums (da sitzen Stimme & Beat)
       const usableBins = Math.floor(bufferLength * 0.65);
 
       for (let i = 0; i < halfCount; i++) {
-        // i=0 ist in der Mitte (kräftigster Bereich), nach außen hin feinere Höhen
         const binIndex = Math.min(usableBins - 1, Math.floor((i / halfCount) * usableBins));
         const val = dataArray[binIndex] || 0;
         const barHeight = Math.max(6, (val / 255) * (height - 8));
@@ -78,6 +77,7 @@ export default function AudioWaveformPlayer({ src, canControl = true }) {
   function initAudioAnalyser() {
     if (!audioRef.current || audioCtxRef.current) return;
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 128;
@@ -91,60 +91,123 @@ export default function AudioWaveformPlayer({ src, canControl = true }) {
     sourceRef.current = source;
   }
 
-  async function togglePlay() {
-    if (!audioRef.current) return;
-    initAudioAnalyser();
-    if (audioCtxRef.current?.state === 'suspended') {
-      await audioCtxRef.current.resume();
-    }
+  function broadcastControl(action, time) {
+    if (!isHost || !channelRef.current) return;
+    channelRef.current.send({
+      type: 'broadcast',
+      event: 'audio_control',
+      payload: { action, time },
+    });
+  }
 
-    if (isPlaying) {
-      audioRef.current.pause();
-      setIsPlaying(false);
-      if (animRef.current) cancelAnimationFrame(animRef.current);
-    } else {
-      // Falls Audio am Ende steht, automatisch von vorne starten
-      if (audioRef.current.duration && audioRef.current.currentTime >= audioRef.current.duration - 0.1) {
-        audioRef.current.currentTime = 0;
+  async function applyLocalPlay(atTime) {
+    const audio = audioRef.current;
+    if (!audio) return;
+    try {
+      initAudioAnalyser();
+      if (audioCtxRef.current?.state === 'suspended') {
+        await audioCtxRef.current.resume();
       }
-      await audioRef.current.play();
+      if (typeof atTime === 'number' && Number.isFinite(atTime)) {
+        audio.currentTime = atTime;
+        setCurrentTime(atTime);
+      }
+      await audio.play();
+      setAutoplayBlocked(false);
       setIsPlaying(true);
+      if (animRef.current) cancelAnimationFrame(animRef.current);
       drawWaveform();
+    } catch {
+      // Mobile Browser (z. B. iOS Safari) blockieren Audio ohne vorherige User-Geste
+      setAutoplayBlocked(true);
+    }
+  }
+
+  function applyLocalPause(atTime) {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.pause();
+    if (typeof atTime === 'number' && Number.isFinite(atTime)) {
+      audio.currentTime = atTime;
+      setCurrentTime(atTime);
+    }
+    setIsPlaying(false);
+    if (animRef.current) cancelAnimationFrame(animRef.current);
+  }
+
+  // Host-Aktionen
+  async function togglePlay() {
+    if (!isHost || !audioRef.current) return;
+    if (isPlaying) {
+      const t = audioRef.current.currentTime || 0;
+      applyLocalPause(t);
+      broadcastControl('pause', t);
+    } else {
+      let t = audioRef.current.currentTime || 0;
+      if (audioRef.current.duration && t >= audioRef.current.duration - 0.1) {
+        t = 0;
+      }
+      await applyLocalPlay(t);
+      broadcastControl('play', t);
     }
   }
 
   async function handleRestart() {
-    if (!audioRef.current) return;
-    initAudioAnalyser();
-    if (audioCtxRef.current?.state === 'suspended') {
-      await audioCtxRef.current.resume();
-    }
-    audioRef.current.currentTime = 0;
-    setCurrentTime(0);
-    await audioRef.current.play();
-    setIsPlaying(true);
-    if (animRef.current) cancelAnimationFrame(animRef.current);
-    drawWaveform();
+    if (!isHost || !audioRef.current) return;
+    await applyLocalPlay(0);
+    broadcastControl('restart', 0);
   }
 
   function handleSeek(e) {
-    if (!audioRef.current) return;
+    if (!isHost || !audioRef.current) return;
     const nextTime = Number(e.target.value);
     audioRef.current.currentTime = nextTime;
     setCurrentTime(nextTime);
+    broadcastControl('seek', nextTime);
   }
+
+  // Supabase Realtime Broadcast abonnieren
+  useEffect(() => {
+    if (!roomId) return;
+
+    const channel = supabase
+      .channel(`audio_sync_${roomId}`)
+      .on('broadcast', { event: 'audio_control' }, ({ payload }) => {
+        if (isHost) return; // Host steuert selbst
+        const { action, time } = payload || {};
+        if (action === 'play' || action === 'restart') {
+          applyLocalPlay(time ?? 0);
+        } else if (action === 'pause') {
+          applyLocalPause(time);
+        } else if (action === 'seek') {
+          if (audioRef.current && typeof time === 'number') {
+            audioRef.current.currentTime = time;
+            setCurrentTime(time);
+          }
+        }
+      })
+      .subscribe();
+
+    channelRef.current = channel;
+
+    return () => {
+      supabase.removeChannel(channel);
+      channelRef.current = null;
+    };
+  }, [roomId, isHost]);
 
   useEffect(() => {
     setIsPlaying(false);
     setCurrentTime(0);
     setDuration(0);
+    setAutoplayBlocked(false);
     return () => {
       if (animRef.current) cancelAnimationFrame(animRef.current);
       if (audioRef.current) audioRef.current.pause();
     };
   }, [src]);
 
-  // Ruhige, symmetrische Standard-Balken wenn pausiert
+  // Ruhige, zentrierte Standard-Balken wenn pausiert
   useEffect(() => {
     if (isPlaying) return;
     const canvas = canvasRef.current;
@@ -160,7 +223,6 @@ export default function AudioWaveformPlayer({ src, canControl = true }) {
     const centerX = width / 2;
 
     for (let i = 0; i < halfCount; i++) {
-      // In der Mitte etwas höher, nach außen flacher
       const falloff = 1 - i / halfCount;
       const h = 6 + falloff * 22;
       const y = (height - h) / 2;
@@ -175,6 +237,8 @@ export default function AudioWaveformPlayer({ src, canControl = true }) {
       ctx.fill();
     }
   }, [isPlaying, src]);
+
+  const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
   return (
     <div
@@ -196,7 +260,7 @@ export default function AudioWaveformPlayer({ src, canControl = true }) {
         ref={audioRef}
         src={src}
         crossOrigin="anonymous"
-        preload="metadata"
+        preload="auto"
         onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
         onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime || 0)}
         onEnded={() => {
@@ -205,8 +269,8 @@ export default function AudioWaveformPlayer({ src, canControl = true }) {
         }}
       />
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-        {canControl && (
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px' }}>
+        {isHost && (
           <>
             <button
               type="button"
@@ -252,29 +316,63 @@ export default function AudioWaveformPlayer({ src, canControl = true }) {
           ref={canvasRef}
           width={360}
           height={56}
-          style={{ width: '100%', height: '56px', display: 'block' }}
+          style={{ width: '100%', height: '56px', display: 'block', margin: '0 auto' }}
         />
       </div>
 
-      {/* Klickbarer Slider zum Zurückspulen + Zeitanzeige */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-        <span style={{ fontSize: '0.75rem', color: '#94a3b8', fontVariantNumeric: 'tabular-nums', minWidth: '38px' }}>
-          {formatTime(currentTime)}
-        </span>
-        <input
-          type="range"
-          min="0"
-          max={duration || 0}
-          step="0.05"
-          value={currentTime}
-          onChange={handleSeek}
-          disabled={!canControl || !duration}
-          style={{ flex: 1, accentColor: '#38bdf8', cursor: 'pointer' }}
-        />
-        <span style={{ fontSize: '0.75rem', color: '#94a3b8', fontVariantNumeric: 'tabular-nums', minWidth: '38px', textAlign: 'right' }}>
-          {formatTime(duration)}
-        </span>
-      </div>
+      {/* Host: klickbarer Slider | Spieler: nur Anzeige */}
+      {isHost ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <span style={{ fontSize: '0.75rem', color: '#94a3b8', fontVariantNumeric: 'tabular-nums', minWidth: '38px' }}>
+            {formatTime(currentTime)}
+          </span>
+          <input
+            type="range"
+            min="0"
+            max={duration || 0}
+            step="0.05"
+            value={currentTime}
+            onChange={handleSeek}
+            disabled={!duration}
+            style={{ flex: 1, accentColor: '#38bdf8', cursor: 'pointer' }}
+          />
+          <span style={{ fontSize: '0.75rem', color: '#94a3b8', fontVariantNumeric: 'tabular-nums', minWidth: '38px', textAlign: 'right' }}>
+            {formatTime(duration)}
+          </span>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <div style={{ height: '4px', width: '100%', borderRadius: '4px', background: 'rgba(148, 163, 184, 0.25)', overflow: 'hidden' }}>
+            <div style={{ height: '100%', width: `${progressPct}%`, background: '#38bdf8', transition: 'width 0.1s linear' }} />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', color: '#94a3b8' }}>
+            <span>{isPlaying ? '🔊 Host spielt Audio ab...' : '⏸ Host steuert das Audio'}</span>
+            <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+              {formatTime(currentTime)} / {formatTime(duration)}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Nur falls ein Handy-Browser Autoplay einmalig blockiert */}
+      {!isHost && autoplayBlocked && (
+        <button
+          type="button"
+          onClick={() => applyLocalPlay(currentTime)}
+          style={{
+            padding: '6px 12px',
+            borderRadius: '8px',
+            border: '1px solid #38bdf8',
+            background: 'rgba(14, 165, 233, 0.2)',
+            color: '#e0f2fe',
+            fontSize: '0.78rem',
+            fontWeight: 700,
+            cursor: 'pointer',
+          }}
+        >
+          🔊 Audio auf diesem Gerät freischalten
+        </button>
+      )}
     </div>
   );
 }

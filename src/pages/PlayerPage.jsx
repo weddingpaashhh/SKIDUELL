@@ -375,8 +375,12 @@ export default function PlayerPage() {
               />
             )}
 
-            {activeQuestion.audio_url && (
-  <AudioWaveformPlayer src={activeQuestion.audio_url} canControl={true} />
+     {activeQuestion.audio_url && (
+  <AudioWaveformPlayer
+    src={activeQuestion.audio_url}
+    roomId={room.id}
+    isHost={false}
+  />
 )}
 
             <div className="schmobbin-q-body">{activeQuestion.question_text}</div>

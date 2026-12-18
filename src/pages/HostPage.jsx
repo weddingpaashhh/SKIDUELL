@@ -1494,9 +1494,12 @@ export default function HostPage() {
             )}
 
             {activeQuestion.audio_url && (
-              <AudioWaveformPlayer src={activeQuestion.audio_url} canControl={true} />
-            )}
-
+  <AudioWaveformPlayer
+    src={activeQuestion.audio_url}
+    roomId={room.id}
+    isHost={true}
+  />
+)}
             <div className="schmobbin-q-body">{activeQuestion.question_text}</div>
 
             {room.status === 'reveal' ? (
