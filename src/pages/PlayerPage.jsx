@@ -10,7 +10,7 @@ import '../styles/PlayerPage.css';
 
 const PRIMARY_DURATION_MS = 30000;
 const STEAL_DURATION_MS = 10000;
-const BASE_TIERS = [100, 200, 300, 400, 500];
+const BASE_TIERS = [100, 200, 300, 500];
 
 function LiveCamVideo({ stream, className = 'cam-bg-video' }) {
   const videoRef = useRef(null);
