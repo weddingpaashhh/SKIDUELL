@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 
+function formatTime(secs) {
+  if (!Number.isFinite(secs) || secs < 0) return '00:00';
+  const m = String(Math.floor(secs / 60)).padStart(2, '0');
+  const s = String(Math.floor(secs % 60)).padStart(2, '0');
+  return `${m}:${s}`;
+}
+
 export default function AudioWaveformPlayer({ src, canControl = true }) {
   const audioRef = useRef(null);
   const canvasRef = useRef(null);
@@ -9,9 +16,10 @@ export default function AudioWaveformPlayer({ src, canControl = true }) {
   const animRef = useRef(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
-  const [progress, setProgress] = useState(0);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
 
-  // Zeichnet die animierten Waveform-Balken
+  // Zeichnet die Waveform symmetrisch von der MITTE aus nach links und rechts
   function drawWaveform() {
     const canvas = canvasRef.current;
     const analyser = analyserRef.current;
@@ -28,25 +36,38 @@ export default function AudioWaveformPlayer({ src, canControl = true }) {
       const { width, height } = canvas;
       ctx.clearRect(0, 0, width, height);
 
-      const barCount = 42;
-      const step = Math.floor(bufferLength / barCount);
+      // Gerade Anzahl für saubere Symmetrie (21 links, 21 rechts)
+      const halfCount = 21;
+      const totalBars = halfCount * 2;
       const gap = 4;
-      const barWidth = (width - gap * (barCount - 1)) / barCount;
+      const barWidth = (width - gap * (totalBars - 1)) / totalBars;
+      const centerX = width / 2;
 
-      for (let i = 0; i < barCount; i++) {
-        const val = dataArray[i * step] || 0;
+      // Nutze nur die energiereichen unteren ~65% des Spektrums (da sitzen Stimme & Beat)
+      const usableBins = Math.floor(bufferLength * 0.65);
+
+      for (let i = 0; i < halfCount; i++) {
+        // i=0 ist in der Mitte (kräftigster Bereich), nach außen hin feinere Höhen
+        const binIndex = Math.min(usableBins - 1, Math.floor((i / halfCount) * usableBins));
+        const val = dataArray[binIndex] || 0;
         const barHeight = Math.max(6, (val / 255) * (height - 8));
-        const x = i * (barWidth + gap);
         const y = (height - barHeight) / 2;
 
-        // Farbverlauf von Blau zu Cyan (passend zum Board-Design)
         const grad = ctx.createLinearGradient(0, y, 0, y + barHeight);
         grad.addColorStop(0, '#38bdf8');
         grad.addColorStop(1, '#2563eb');
         ctx.fillStyle = grad;
 
+        // Rechter Balken (von der Mitte nach rechts)
+        const rightX = centerX + i * (barWidth + gap) + gap / 2;
         ctx.beginPath();
-        ctx.roundRect(x, y, barWidth, barHeight, 4);
+        ctx.roundRect(rightX, y, barWidth, barHeight, 4);
+        ctx.fill();
+
+        // Linker Balken (gespiegelt von der Mitte nach links)
+        const leftX = centerX - (i + 1) * (barWidth + gap) + gap / 2;
+        ctx.beginPath();
+        ctx.roundRect(leftX, y, barWidth, barHeight, 4);
         ctx.fill();
       }
     };
@@ -82,20 +103,48 @@ export default function AudioWaveformPlayer({ src, canControl = true }) {
       setIsPlaying(false);
       if (animRef.current) cancelAnimationFrame(animRef.current);
     } else {
+      // Falls Audio am Ende steht, automatisch von vorne starten
+      if (audioRef.current.duration && audioRef.current.currentTime >= audioRef.current.duration - 0.1) {
+        audioRef.current.currentTime = 0;
+      }
       await audioRef.current.play();
       setIsPlaying(true);
       drawWaveform();
     }
   }
 
+  async function handleRestart() {
+    if (!audioRef.current) return;
+    initAudioAnalyser();
+    if (audioCtxRef.current?.state === 'suspended') {
+      await audioCtxRef.current.resume();
+    }
+    audioRef.current.currentTime = 0;
+    setCurrentTime(0);
+    await audioRef.current.play();
+    setIsPlaying(true);
+    if (animRef.current) cancelAnimationFrame(animRef.current);
+    drawWaveform();
+  }
+
+  function handleSeek(e) {
+    if (!audioRef.current) return;
+    const nextTime = Number(e.target.value);
+    audioRef.current.currentTime = nextTime;
+    setCurrentTime(nextTime);
+  }
+
   useEffect(() => {
+    setIsPlaying(false);
+    setCurrentTime(0);
+    setDuration(0);
     return () => {
       if (animRef.current) cancelAnimationFrame(animRef.current);
       if (audioRef.current) audioRef.current.pause();
     };
   }, [src]);
 
-  // Zeichnet ruhige Standard-Balken wenn pausiert
+  // Ruhige, symmetrische Standard-Balken wenn pausiert
   useEffect(() => {
     if (isPlaying) return;
     const canvas = canvasRef.current;
@@ -104,16 +153,25 @@ export default function AudioWaveformPlayer({ src, canControl = true }) {
     const { width, height } = canvas;
     ctx.clearRect(0, 0, width, height);
 
-    const barCount = 42;
+    const halfCount = 21;
+    const totalBars = halfCount * 2;
     const gap = 4;
-    const barWidth = (width - gap * (barCount - 1)) / barCount;
-    for (let i = 0; i < barCount; i++) {
-      const h = 6 + Math.abs(Math.sin(i * 0.45)) * 18;
-      const x = i * (barWidth + gap);
+    const barWidth = (width - gap * (totalBars - 1)) / totalBars;
+    const centerX = width / 2;
+
+    for (let i = 0; i < halfCount; i++) {
+      // In der Mitte etwas höher, nach außen flacher
+      const falloff = 1 - i / halfCount;
+      const h = 6 + falloff * 22;
       const y = (height - h) / 2;
       ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+
       ctx.beginPath();
-      ctx.roundRect(x, y, barWidth, h, 4);
+      ctx.roundRect(centerX + i * (barWidth + gap) + gap / 2, y, barWidth, h, 4);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.roundRect(centerX - (i + 1) * (barWidth + gap) + gap / 2, y, barWidth, h, 4);
       ctx.fill();
     }
   }, [isPlaying, src]);
@@ -138,37 +196,56 @@ export default function AudioWaveformPlayer({ src, canControl = true }) {
         ref={audioRef}
         src={src}
         crossOrigin="anonymous"
-        onTimeUpdate={(e) => {
-          const el = e.currentTarget;
-          if (el.duration) setProgress((el.currentTime / el.duration) * 100);
-        }}
+        preload="metadata"
+        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+        onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime || 0)}
         onEnded={() => {
           setIsPlaying(false);
-          setProgress(0);
           if (animRef.current) cancelAnimationFrame(animRef.current);
         }}
       />
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
         {canControl && (
-          <button
-            type="button"
-            onClick={togglePlay}
-            style={{
-              width: '46px',
-              height: '46px',
-              borderRadius: '50%',
-              border: 'none',
-              background: '#0ea5e9',
-              color: '#fff',
-              fontSize: '1.15rem',
-              fontWeight: 900,
-              cursor: 'pointer',
-              flexShrink: 0,
-            }}
-          >
-            {isPlaying ? '⏸' : '▶'}
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={handleRestart}
+              title="Von vorne abspielen"
+              style={{
+                width: '38px',
+                height: '38px',
+                borderRadius: '50%',
+                border: '1px solid rgba(56, 189, 248, 0.45)',
+                background: 'rgba(30, 41, 59, 0.9)',
+                color: '#e2e8f0',
+                fontSize: '0.95rem',
+                cursor: 'pointer',
+                flexShrink: 0,
+              }}
+            >
+              ⏮
+            </button>
+            <button
+              type="button"
+              onClick={togglePlay}
+              title={isPlaying ? 'Pause' : 'Abspielen'}
+              style={{
+                width: '46px',
+                height: '46px',
+                borderRadius: '50%',
+                border: 'none',
+                background: '#0ea5e9',
+                color: '#fff',
+                fontSize: '1.15rem',
+                fontWeight: 900,
+                cursor: 'pointer',
+                flexShrink: 0,
+              }}
+            >
+              {isPlaying ? '⏸' : '▶'}
+            </button>
+          </>
         )}
 
         <canvas
@@ -179,9 +256,24 @@ export default function AudioWaveformPlayer({ src, canControl = true }) {
         />
       </div>
 
-      {/* Dezente Fortschrittsleiste unten */}
-      <div style={{ height: '4px', width: '100%', borderRadius: '4px', background: 'rgba(148, 163, 184, 0.25)', overflow: 'hidden' }}>
-        <div style={{ height: '100%', width: `${progress}%`, background: '#38bdf8', transition: 'width 0.1s linear' }} />
+      {/* Klickbarer Slider zum Zurückspulen + Zeitanzeige */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <span style={{ fontSize: '0.75rem', color: '#94a3b8', fontVariantNumeric: 'tabular-nums', minWidth: '38px' }}>
+          {formatTime(currentTime)}
+        </span>
+        <input
+          type="range"
+          min="0"
+          max={duration || 0}
+          step="0.05"
+          value={currentTime}
+          onChange={handleSeek}
+          disabled={!canControl || !duration}
+          style={{ flex: 1, accentColor: '#38bdf8', cursor: 'pointer' }}
+        />
+        <span style={{ fontSize: '0.75rem', color: '#94a3b8', fontVariantNumeric: 'tabular-nums', minWidth: '38px', textAlign: 'right' }}>
+          {formatTime(duration)}
+        </span>
       </div>
     </div>
   );
