@@ -80,7 +80,7 @@ export default function HostPage() {
     }, 1000);
 
     return () => clearInterval(syncInterval);
-  }, [code, soundEnabled]);
+  }, [code, soundEnabled, profile?.id]);
 
   useEffect(() => {
     if (room?.active_question_id && questions.length > 0) {
@@ -168,7 +168,19 @@ export default function HostPage() {
 
   async function fetchAll() {
     const { data: roomData } = await supabase.from('rooms').select('*').eq('code', code).single();
-    if (!roomData) return;
+    if (!roomData) {
+      alert('Raum nicht gefunden.');
+      navigate('/');
+      return;
+    }
+
+    // Host-Check: Nur der Ersteller (host_id) darf die Host-Seite öffnen
+    if (roomData.host_id && roomData.host_id !== profile?.id) {
+      alert('Nur der Host darf diesen Raum steuern!');
+      navigate('/');
+      return;
+    }
+
     lastStatusRef.current = roomData.status;
     setRoom(roomData);
     await fetchPlayers(roomData.id);
@@ -396,7 +408,6 @@ export default function HostPage() {
   async function openQuestion(question) {
     setActiveQuestion(question);
     setZoomedImageUrl(null);
-    const answerEndsAt = new Date(Date.now() + PRIMARY_DURATION_MS).toISOString();
     const currentTurnPlayerId = room.active_player_id || players[0]?.id || null;
     const currentTurnTeam = room.active_team || 1;
 
@@ -409,7 +420,7 @@ export default function HostPage() {
         active_question_id: question.id,
         buzzed_player_id: null,
         buzzed_team: null,
-        answer_ends_at: answerEndsAt,
+        answer_ends_at: null, // startet OHNE Timer!
         steal_ends_at: null,
         steal_attempted_ids: [],
       })
@@ -425,6 +436,43 @@ export default function HostPage() {
       lastStatusRef.current = data.status;
       setRoom(data);
     }
+  }
+
+  async function startPrimaryTimer() {
+    if (!room || room.status !== 'primary_answer') return;
+    timeoutTriggeredRef.current = false;
+    const answerEndsAt = new Date(Date.now() + PRIMARY_DURATION_MS).toISOString();
+
+    const { data, error } = await supabase
+      .from('rooms')
+      .update({ answer_ends_at: answerEndsAt })
+      .eq('id', room.id)
+      .select()
+      .single();
+
+    if (error) {
+      alert('Fehler beim Starten des Timers: ' + error.message);
+      return;
+    }
+    if (data) setRoom(data);
+  }
+
+  async function stopPrimaryTimer() {
+    if (!room || room.status !== 'primary_answer') return;
+    timeoutTriggeredRef.current = false;
+
+    const { data, error } = await supabase
+      .from('rooms')
+      .update({ answer_ends_at: null })
+      .eq('id', room.id)
+      .select()
+      .single();
+
+    if (error) {
+      alert('Fehler beim Stoppen des Timers: ' + error.message);
+      return;
+    }
+    if (data) setRoom(data);
   }
 
   async function getNextTurnFromDb() {
@@ -809,7 +857,7 @@ export default function HostPage() {
 
   if (!room) return <div className="host-layout">Lade Raum {code}...</div>;
 
-if (room.game_mode === 'lie_game') {
+  if (room.game_mode === 'lie_game') {
     return (
       <LieGameHost
         room={room}
@@ -1357,13 +1405,15 @@ if (room.game_mode === 'lie_game') {
               <span className="schmobbin-cat-tag">
                 # {categories.find((c) => c.id === activeQuestion.category_id)?.title || 'KATEGORIE'}
               </span>
-              {(room.status === 'primary_answer' || room.status === 'steal_open') && (
+              {((room.status === 'primary_answer' && room.answer_ends_at) ||
+                (room.status === 'steal_open' && room.steal_ends_at)) && (
                 <span style={{ color: barColor, fontWeight: 900 }}>⏱ {secondsLeft}s</span>
               )}
               <span className="schmobbin-pts-tag">{modalEffectivePoints} PTS ⚡</span>
             </div>
 
-            {(room.status === 'primary_answer' || room.status === 'steal_open') && (
+            {((room.status === 'primary_answer' && room.answer_ends_at) ||
+              (room.status === 'steal_open' && room.steal_ends_at)) && (
               <div className="timer-bar-track">
                 <div
                   className="timer-bar-fill"
@@ -1414,6 +1464,15 @@ if (room.game_mode === 'lie_game') {
                       <span>{currentTurnLabel} IS ANSWERING</span>
                     </div>
                     <div className="modal-actions">
+                      {!room.answer_ends_at ? (
+                        <button className="btn-primary" onClick={startPrimaryTimer}>
+                          ⏱ 30s Timer starten
+                        </button>
+                      ) : (
+                        <button className="btn-secondary" onClick={stopPrimaryTimer}>
+                          ⏸ Timer stoppen
+                        </button>
+                      )}
                       <button className="btn-correct" onClick={handlePrimaryCorrect}>
                         Richtig (+{modalEffectivePoints})
                       </button>

@@ -266,7 +266,9 @@ export default function PlayerPage() {
     if (isMyPrimaryTurn) {
       buttonClass = 'buzzer-button buzzer-active-turn';
       mainLabel = room.is_team_mode ? 'Euer Team!' : 'Du bist dran!';
-      subLabel = `Noch ${secondsLeft}s zum Antworten`;
+      subLabel = room.answer_ends_at
+        ? `Noch ${secondsLeft}s zum Antworten`
+        : 'Lies in Ruhe – kein Timer aktiv';
     } else {
       mainLabel = 'Gesperrt';
       subLabel = `${currentTurnLabel} antwortet...`;
@@ -345,13 +347,15 @@ export default function PlayerPage() {
               <span className="schmobbin-cat-tag">
                 # {activeCategory?.title || 'KATEGORIE'}
               </span>
-              {(room.status === 'primary_answer' || room.status === 'steal_open') && (
+              {((room.status === 'primary_answer' && room.answer_ends_at) ||
+                (room.status === 'steal_open' && room.steal_ends_at)) && (
                 <span style={{ color: barColor, fontWeight: 900 }}>⏱ {secondsLeft}s</span>
               )}
               <span className="schmobbin-pts-tag">{activeQuestion.points * boardMultiplier} PTS ⚡</span>
             </div>
 
-            {(room.status === 'primary_answer' || room.status === 'steal_open') && (
+            {((room.status === 'primary_answer' && room.answer_ends_at) ||
+              (room.status === 'steal_open' && room.steal_ends_at)) && (
               <div className="timer-bar-track">
                 <div
                   className="timer-bar-fill"
