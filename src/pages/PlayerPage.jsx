@@ -4,7 +4,6 @@ import { supabase } from '../lib/supabaseClient';
 import { useAuth } from '../context/AuthContext';
 import { playSound } from '../utils/sound';
 import { useRoomWebRTC } from '../hooks/useRoomWebRTC';
-import LobbyWaitingRoom from '../components/LobbyWaitingRoom';
 import LieGamePlayer from '../components/LieGamePlayer';
 import AudioWaveformPlayer from '../components/AudioWaveformPlayer';
 import LobbyWaitingRoom, { ArcadeMusicDock, useLobbyMusic } from '../components/LobbyWaitingRoom';
@@ -559,6 +558,7 @@ export default function PlayerPage() {
           />
         </div>
       )}
+      <ArcadeMusicDock music={lobbyMusic} hideTrigger={room.status === 'lobby'} />
     </div>
   );
 }
