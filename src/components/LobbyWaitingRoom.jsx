@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import '../styles/LobbyWaitingRoom.css';
 
 const LOBBY_TRACKS = [
   { title: 'Dionysos-Schloss Floss (1)', src: '/music/Dionysos-Schloss Floss (1).mp3' },
@@ -15,6 +16,87 @@ const LOBBY_TRACKS = [
   { title: 'Straßenrand Zelt', src: '/music/Straßenrand Zelt.mp3' },
   { title: 'Zwerg-Ritz Studie', src: '/music/Zwerg-Ritz Studie.mp3' },
 ];
+
+function isTypingInField() {
+  const tag = document.activeElement?.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+}
+
+// ==========================================
+// GEMEINSAMER MUSIK-HOOK (läuft nahtlos weiter)
+// ==========================================
+export function useLobbyMusic() {
+  const [trackIndex, setTrackIndex] = useState(() => Math.floor(Math.random() * LOBBY_TRACKS.length));
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [volume, setVolume] = useState(0.35);
+  const [audioError, setAudioError] = useState(false);
+
+  const audioRef = useRef(null);
+  const isPlayingRef = useRef(false);
+
+  useEffect(() => {
+    isPlayingRef.current = isPlaying;
+  }, [isPlaying]);
+
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.volume = volume;
+    }
+  }, [volume]);
+
+  useEffect(() => {
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+      }
+    };
+  }, []);
+
+  const togglePlay = useCallback(async () => {
+    if (!audioRef.current) return;
+    if (isPlayingRef.current) {
+      audioRef.current.pause();
+      setIsPlaying(false);
+    } else {
+      try {
+        setAudioError(false);
+        await audioRef.current.play();
+        setIsPlaying(true);
+      } catch {
+        setAudioError(true);
+        setIsPlaying(false);
+      }
+    }
+  }, []);
+
+  const switchTrack = useCallback((dir) => {
+    setAudioError(false);
+    setTrackIndex((prev) => (prev + dir + LOBBY_TRACKS.length) % LOBBY_TRACKS.length);
+    setTimeout(async () => {
+      if (audioRef.current && isPlayingRef.current) {
+        try {
+          await audioRef.current.play();
+        } catch {
+          setAudioError(true);
+        }
+      }
+    }, 60);
+  }, []);
+
+  return {
+    trackIndex,
+    currentTrack: LOBBY_TRACKS[trackIndex],
+    isPlaying,
+    setIsPlaying,
+    volume,
+    setVolume,
+    audioError,
+    setAudioError,
+    audioRef,
+    togglePlay,
+    switchTrack,
+  };
+}
 
 // ==========================================
 // 1. MINI-GAME: SNAKE
@@ -65,6 +147,7 @@ function SnakeGame() {
 
   useEffect(() => {
     const handleKeyDown = (e) => {
+      if (isTypingInField()) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
         e.preventDefault();
       }
@@ -182,13 +265,13 @@ function SnakeGame() {
 }
 
 // ==========================================
-// 2. MINI-GAME: FLAPPY BIRD (Delta-Time Physik, 60Hz–240Hz identisch!)
+// 2. MINI-GAME: FLAPPY BIRD (Delta-Time Physik)
 // ==========================================
 function FlappyBirdGame() {
   const canvasRef = useRef(null);
   const [score, setScore] = useState(0);
   const [highScore, setHighScore] = useState(() => Number(localStorage.getItem('skiduell_flappy_hs') || 0));
-  const [gameState, setGameState] = useState('idle'); // 'idle' | 'playing' | 'gameover'
+  const [gameState, setGameState] = useState('idle');
 
   const stateRef = useRef({
     birdY: 140,
@@ -202,15 +285,14 @@ function FlappyBirdGame() {
 
   const flap = useCallback(() => {
     const s = stateRef.current;
-    // Kurzer Cooldown (350ms) nach GameOver, damit man sich nicht versehentlich sofort neu startet
     if (s.status === 'gameover' && Date.now() - s.deadAt < 350) return;
 
     if (s.status === 'idle' || s.status === 'gameover') {
       s.status = 'playing';
       s.birdY = 140;
-      s.velocity = -275; // Sprungimpuls in px/s
+      s.velocity = -275;
       s.pipes = [];
-      s.spawnTimer = 0.6; // Erste Röhre kommt nach kurzer Eingewöhnung
+      s.spawnTimer = 0.6;
       s.score = 0;
       setScore(0);
       setGameState('playing');
@@ -221,6 +303,7 @@ function FlappyBirdGame() {
 
   useEffect(() => {
     const handleKey = (e) => {
+      if (isTypingInField()) return;
       if (e.code === 'Space' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
         e.preventDefault();
         flap();
@@ -240,23 +323,21 @@ function FlappyBirdGame() {
     const BIRD_R = 11;
     const PIPE_W = 40;
     const GAP = 104;
-    const GRAVITY = 760; // px/s² (sanfte, kontrollierbare Flugkurve)
-    const PIPE_SPEED = 118; // px/s
+    const GRAVITY = 760;
+    const PIPE_SPEED = 118;
 
     let animId;
     let lastTime = performance.now();
 
     const loop = (now) => {
-      const dt = Math.min((now - lastTime) / 1000, 0.05); // Delta-Time in Sekunden (cap auf 50ms)
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
       lastTime = now;
 
       const s = stateRef.current;
 
-      // Hintergrund
       ctx.fillStyle = '#070b14';
       ctx.fillRect(0, 0, W, H);
 
-      // Dezentes Raster
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.06)';
       ctx.lineWidth = 1;
       for (let gx = 0; gx < W; gx += 28) {
@@ -270,7 +351,6 @@ function FlappyBirdGame() {
         s.velocity += GRAVITY * dt;
         s.birdY += s.velocity * dt;
 
-        // Decke sanft abfangen statt sofortigem Tod
         if (s.birdY - BIRD_R < 0) {
           s.birdY = BIRD_R;
           s.velocity = 0;
@@ -298,7 +378,6 @@ function FlappyBirdGame() {
             }
           }
 
-          // Faire Hitbox mit 3px Toleranz
           const inX = BIRD_X + BIRD_R - 3 > p.x && BIRD_X - BIRD_R + 3 < p.x + PIPE_W;
           const hitTop = s.birdY - BIRD_R + 3 < p.topH;
           const hitBot = s.birdY + BIRD_R - 3 > p.topH + GAP;
@@ -313,7 +392,6 @@ function FlappyBirdGame() {
           }
         }
 
-        // Boden-Kollision
         if (s.birdY + BIRD_R > H) {
           s.status = 'gameover';
           s.deadAt = Date.now();
@@ -323,7 +401,6 @@ function FlappyBirdGame() {
         s.birdY = 140 + Math.sin(now / 220) * 6;
       }
 
-      // Röhren zeichnen
       s.pipes.forEach((p) => {
         ctx.fillStyle = '#0284c7';
         ctx.fillRect(p.x, 0, PIPE_W, p.topH);
@@ -335,7 +412,6 @@ function FlappyBirdGame() {
         ctx.strokeRect(p.x, p.topH + GAP, PIPE_W, H - (p.topH + GAP));
       });
 
-      // Vogel mit leichter Neigung je nach Geschwindigkeit
       ctx.save();
       ctx.translate(BIRD_X, s.birdY);
       const angle = s.status === 'playing' ? Math.max(-0.45, Math.min(0.65, s.velocity / 450)) : 0;
@@ -349,7 +425,6 @@ function FlappyBirdGame() {
       ctx.strokeStyle = '#fef08a';
       ctx.stroke();
 
-      // Auge
       ctx.beginPath();
       ctx.arc(4, -3, 2.2, 0, Math.PI * 2);
       ctx.fillStyle = '#090d16';
@@ -374,7 +449,16 @@ function FlappyBirdGame() {
       </div>
 
       <div
-        style={{ position: 'relative', width: '280px', height: '280px', borderRadius: '10px', overflow: 'hidden', border: '1px solid rgba(56, 189, 248, 0.28)', cursor: 'pointer', touchAction: 'manipulation' }}
+        style={{
+          position: 'relative',
+          width: '280px',
+          height: '280px',
+          borderRadius: '10px',
+          overflow: 'hidden',
+          border: '1px solid rgba(56, 189, 248, 0.28)',
+          cursor: 'pointer',
+          touchAction: 'manipulation',
+        }}
         onPointerDown={(e) => {
           e.preventDefault();
           flap();
@@ -602,11 +686,9 @@ function shuffleArray(arr) {
 }
 
 function generateSudoku9x9(emptyCount = 46) {
-  // 1. Ziffern 1-9 zufällig permutieren
   const digits = shuffleArray([1, 2, 3, 4, 5, 6, 7, 8, 9]);
   let grid = BASE_9X9_SOLUTION.map((row) => row.map((val) => digits[val - 1]));
 
-  // 2. Zeilen innerhalb der 3er-Blöcke mischen
   const rowOrder = [
     ...shuffleArray([0, 1, 2]),
     ...shuffleArray([3, 4, 5]),
@@ -614,7 +696,6 @@ function generateSudoku9x9(emptyCount = 46) {
   ];
   grid = rowOrder.map((r) => grid[r]);
 
-  // 3. Spalten innerhalb der 3er-Blöcke mischen
   const colOrder = [
     ...shuffleArray([0, 1, 2]),
     ...shuffleArray([3, 4, 5]),
@@ -625,7 +706,6 @@ function generateSudoku9x9(emptyCount = 46) {
   const solution = grid.flat();
   const puzzle = [...solution];
 
-  // 4. Zufällige Felder leeren (40 = Leicht, 47 = Mittel, 54 = Schwer)
   const indicesToClear = shuffleArray(Array.from({ length: 81 }, (_, i) => i)).slice(0, emptyCount);
   indicesToClear.forEach((idx) => {
     puzzle[idx] = 0;
@@ -635,7 +715,7 @@ function generateSudoku9x9(emptyCount = 46) {
 }
 
 function Sudoku9x9Game() {
-  const [difficulty, setDifficulty] = useState(46); // 40 = Leicht, 46 = Mittel, 53 = Schwer
+  const [difficulty, setDifficulty] = useState(46);
   const [boardData, setBoardData] = useState(() => generateSudoku9x9(46));
   const [values, setValues] = useState(() => [...boardData.puzzle]);
   const [selectedIdx, setSelectedIdx] = useState(null);
@@ -657,9 +737,9 @@ function Sudoku9x9Game() {
     });
   }, [selectedIdx, boardData.puzzle]);
 
-  // Tastatur-Support (Zahlen 1-9 und Backspace/Delete)
   useEffect(() => {
     const onKey = (e) => {
+      if (isTypingInField()) return;
       if (e.key >= '1' && e.key <= '9') {
         handleInputNumber(Number(e.key));
       } else if (e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') {
@@ -748,126 +828,55 @@ function Sudoku9x9Game() {
 }
 
 // ==========================================
-// HAUPTKOMPONENTE: LOBBY WAITING ROOM
+// WIEDERVERWENDBARE MUSIK-LEISTE & GAMES-PANEL
 // ==========================================
-export default function LobbyWaitingRoom({ isTeamMode, myTeam, playerCount }) {
-  const [selectedGame, setSelectedGame] = useState('snake');
-
-  const [trackIndex, setTrackIndex] = useState(() => Math.floor(Math.random() * LOBBY_TRACKS.length));
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [volume, setVolume] = useState(0.35);
-  const [audioError, setAudioError] = useState(false);
-  const audioRef = useRef(null);
-
-  useEffect(() => {
-    if (audioRef.current) {
-      audioRef.current.volume = volume;
-    }
-  }, [volume]);
-
-  useEffect(() => {
-    return () => {
-      if (audioRef.current) {
-        audioRef.current.pause();
-      }
-    };
-  }, []);
-
-  const togglePlay = async () => {
-    if (!audioRef.current) return;
-    if (isPlaying) {
-      audioRef.current.pause();
-      setIsPlaying(false);
-    } else {
-      try {
-        setAudioError(false);
-        await audioRef.current.play();
-        setIsPlaying(true);
-      } catch {
-        setAudioError(true);
-        setIsPlaying(false);
-      }
-    }
-  };
-
-  const switchTrack = (dir) => {
-    setAudioError(false);
-    const nextIdx = (trackIndex + dir + LOBBY_TRACKS.length) % LOBBY_TRACKS.length;
-    setTrackIndex(nextIdx);
-    setTimeout(async () => {
-      if (audioRef.current && isPlaying) {
-        try {
-          await audioRef.current.play();
-        } catch {
-          setAudioError(true);
-        }
-      }
-    }, 50);
-  };
-
-  const currentTrack = LOBBY_TRACKS[trackIndex];
-
+function MusicPlayerBar({ music }) {
   return (
-    <div className="lobby-waiting-wrapper">
-      {/* Status-Banner */}
-      <div className="lobby-status-pill">
-        <span className="lobby-pulse-dot" />
-        <span>
-          {isTeamMode
-            ? `Lobby bereit (Team ${myTeam}) · Warte auf Host-Start (${playerCount} Spieler)`
-            : `Lobby bereit · Host bereitet das Board vor (${playerCount} Spieler)`}
-        </span>
-      </div>
-
-      {/* Dezenter KI-Song Music-Player */}
-      <div className="lobby-music-bar">
-        <audio
-          ref={audioRef}
-          src={currentTrack.src}
-          onEnded={() => switchTrack(1)}
-          onError={() => {
-            setAudioError(true);
-            setIsPlaying(false);
-          }}
-        />
-        <div className="lobby-music-info">
-          <span style={{ fontSize: '1rem' }}>🎵</span>
-          <div style={{ overflow: 'hidden' }}>
-            <div className="lobby-track-title">{currentTrack.title}</div>
-            <div className="lobby-track-sub">
-              {audioError
-                ? 'MP3 in public/music/ prüfen'
-                : isPlaying
-                ? 'Läuft im Hintergrund...'
-                : 'Lobby-Soundtrack pausiert'}
-            </div>
+    <div className="lobby-music-bar">
+      <div className="lobby-music-info">
+        <span style={{ fontSize: '1rem' }}>🎵</span>
+        <div style={{ overflow: 'hidden' }}>
+          <div className="lobby-track-title">{music.currentTrack.title}</div>
+          <div className="lobby-track-sub">
+            {music.audioError
+              ? 'MP3 in public/music/ prüfen'
+              : music.isPlaying
+              ? 'Läuft im Hintergrund...'
+              : 'Soundtrack pausiert'}
           </div>
         </div>
-
-        <div className="lobby-music-controls">
-          <button type="button" className="lobby-mini-btn" onClick={() => switchTrack(-1)} title="Vorheriger Song">
-            ⏮
-          </button>
-          <button type="button" className="lobby-play-btn" onClick={togglePlay}>
-            {isPlaying ? '⏸' : '▶'}
-          </button>
-          <button type="button" className="lobby-mini-btn" onClick={() => switchTrack(1)} title="Nächster Song">
-            ⏭
-          </button>
-          <input
-            type="range"
-            min="0"
-            max="1"
-            step="0.05"
-            value={volume}
-            onChange={(e) => setVolume(Number(e.target.value))}
-            className="lobby-volume-slider"
-            title="Lautstärke"
-          />
-        </div>
       </div>
 
-      {/* Spiele-Auswahl Tabs */}
+      <div className="lobby-music-controls">
+        <button type="button" className="lobby-mini-btn" onClick={() => music.switchTrack(-1)} title="Vorheriger Song">
+          ⏮
+        </button>
+        <button type="button" className="lobby-play-btn" onClick={music.togglePlay}>
+          {music.isPlaying ? '⏸' : '▶'}
+        </button>
+        <button type="button" className="lobby-mini-btn" onClick={() => music.switchTrack(1)} title="Nächster Song">
+          ⏭
+        </button>
+        <input
+          type="range"
+          min="0"
+          max="1"
+          step="0.05"
+          value={music.volume}
+          onChange={(e) => music.setVolume(Number(e.target.value))}
+          className="lobby-volume-slider"
+          title="Lautstärke"
+        />
+      </div>
+    </div>
+  );
+}
+
+function MiniGamesPanel() {
+  const [selectedGame, setSelectedGame] = useState('snake');
+
+  return (
+    <>
       <div className="lobby-game-tabs">
         <button
           type="button"
@@ -899,11 +908,128 @@ export default function LobbyWaitingRoom({ isTeamMode, myTeam, playerCount }) {
         </button>
       </div>
 
-      {/* Aktives Minigame */}
       {selectedGame === 'snake' && <SnakeGame />}
       {selectedGame === 'flappy' && <FlappyBirdGame />}
       {selectedGame === 'minesweeper' && <MinesweeperGame />}
       {selectedGame === 'sudoku' && <Sudoku9x9Game />}
+    </>
+  );
+}
+
+// ==========================================
+// SCHWEBENDER PUNKT + POP-UP (FÜR HOST & PLAYER INGAME)
+// ==========================================
+export function ArcadeMusicDock({ music: externalMusic, hideTrigger = false }) {
+  const internalMusic = useLobbyMusic();
+  const music = externalMusic || internalMusic;
+  const [isOpen, setIsOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setIsOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen]);
+
+  return (
+    <>
+      {/* Einziges <audio>-Element: bleibt dauerhaft gemountet, damit Musik beim Schließen & Spielstart weiterläuft */}
+      <audio
+        ref={music.audioRef}
+        src={music.currentTrack.src}
+        onEnded={() => music.switchTrack(1)}
+        onError={() => {
+          music.setAudioError(true);
+          music.setIsPlaying(false);
+        }}
+      />
+
+      {/* Schwebender Punkt unten rechts */}
+      {!hideTrigger && (
+        <div className="arcade-fab-group">
+          {music.isPlaying && !isOpen && (
+            <button
+              type="button"
+              className="arcade-fab-quick-pause"
+              onClick={music.togglePlay}
+              title={`Pausieren: ${music.currentTrack.title}`}
+            >
+              ⏸
+            </button>
+          )}
+          <button
+            type="button"
+            className={`arcade-fab-dot ${music.isPlaying ? 'playing' : ''} ${isOpen ? 'open' : ''}`}
+            onClick={() => setIsOpen((prev) => !prev)}
+            title="Mini-Games & Musik öffnen"
+          >
+            {isOpen ? '✕' : music.isPlaying ? '🎵' : '🎮'}
+          </button>
+        </div>
+      )}
+
+      {/* Pop-up Overlay mit Musik & Games */}
+      {isOpen && (
+        <div className="arcade-modal-overlay" onClick={() => setIsOpen(false)}>
+          <div className="arcade-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="arcade-modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '1.15rem' }}>🎮</span>
+                <strong>Arcade & Musik</strong>
+              </div>
+              <button
+                type="button"
+                className="arcade-modal-close"
+                onClick={() => setIsOpen(false)}
+                title="Schließen (Musik läuft weiter)"
+              >
+                ✕
+              </button>
+            </div>
+
+            <MusicPlayerBar music={music} />
+            <MiniGamesPanel />
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+// ==========================================
+// LOBBY WAITING ROOM (INLINE FÜR SPIELER IN DER LOBBY)
+// ==========================================
+export default function LobbyWaitingRoom({ isTeamMode, myTeam, playerCount, music: externalMusic }) {
+  const internalMusic = useLobbyMusic();
+  const music = externalMusic || internalMusic;
+
+  return (
+    <div className="lobby-waiting-wrapper">
+      {!externalMusic && (
+        <audio
+          ref={music.audioRef}
+          src={music.currentTrack.src}
+          onEnded={() => music.switchTrack(1)}
+          onError={() => {
+            music.setAudioError(true);
+            music.setIsPlaying(false);
+          }}
+        />
+      )}
+
+      <div className="lobby-status-pill">
+        <span className="lobby-pulse-dot" />
+        <span>
+          {isTeamMode
+            ? `Lobby bereit (Team ${myTeam}) · Warte auf Host-Start (${playerCount} Spieler)`
+            : `Lobby bereit · Host bereitet das Board vor (${playerCount} Spieler)`}
+        </span>
+      </div>
+
+      <MusicPlayerBar music={music} />
+      <MiniGamesPanel />
     </div>
   );
 }

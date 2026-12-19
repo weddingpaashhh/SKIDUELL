@@ -1120,3 +1120,40 @@ body {
 .team-bg-6 { background: #db2777 !important; }
 .team-bg-7 { background: #0d9488 !important; }
 .team-bg-8 { background: #4f46e5 !important; }
+
+.btn-edit-small {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.btn-edit-small:hover {
+  background: rgba(56, 189, 248, 0.3);
+}
+
+.edit-modal-card {
+  width: min(620px, 92vw);
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.edit-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.edit-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 6px;
+}

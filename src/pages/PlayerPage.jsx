@@ -7,11 +7,13 @@ import { useRoomWebRTC } from '../hooks/useRoomWebRTC';
 import LobbyWaitingRoom from '../components/LobbyWaitingRoom';
 import LieGamePlayer from '../components/LieGamePlayer';
 import AudioWaveformPlayer from '../components/AudioWaveformPlayer';
+import LobbyWaitingRoom, { ArcadeMusicDock, useLobbyMusic } from '../components/LobbyWaitingRoom';
 import '../styles/PlayerPage.css';
 
 const PRIMARY_DURATION_MS = 30000;
 const STEAL_DURATION_MS = 10000;
 const BASE_TIERS = [100, 200, 300, 500];
+const lobbyMusic = useLobbyMusic();
 
 function LiveCamVideo({ stream, className = 'cam-bg-video' }) {
   const videoRef = useRef(null);
@@ -190,20 +192,23 @@ export default function PlayerPage() {
 
   if (!room || !me) return <div className="player-container">Verbinde mit Raum {code}...</div>;
 
-  if (room.game_mode === 'lie_game') {
+ if (room.game_mode === 'lie_game') {
     return (
-      <LieGamePlayer
-        room={room}
-        setRoom={setRoom}
-        me={me}
-        allPlayers={allPlayers}
-        playerId={playerId}
-        soundEnabled={soundEnabled}
-        myCamStream={myCamStream}
-        remoteStreams={remoteStreams}
-        isCamOn={isCamOn}
-        toggleCamera={toggleCamera}
-      />
+      <>
+        <LieGamePlayer
+          room={room}
+          setRoom={setRoom}
+          me={me}
+          allPlayers={allPlayers}
+          playerId={playerId}
+          soundEnabled={soundEnabled}
+          myCamStream={myCamStream}
+          remoteStreams={remoteStreams}
+          isCamOn={isCamOn}
+          toggleCamera={toggleCamera}
+        />
+        <ArcadeMusicDock music={lobbyMusic} />
+      </>
     );
   }
 
@@ -424,11 +429,12 @@ export default function PlayerPage() {
       ) : room.status === 'lobby' ? (
         /* LOBBY-WARTEZIMMER MIT KI-MUSIKPLAYER & MINI-GAMES */
         <main className="player-lobby-stage">
-          <LobbyWaitingRoom
-            isTeamMode={room.is_team_mode}
-            myTeam={myTeam}
-            playerCount={allPlayers.length}
-          />
+         <LobbyWaitingRoom
+        isTeamMode={room.is_team_mode}
+        myTeam={myTeam}
+        playerCount={allPlayers.length}
+        music={lobbyMusic}
+      />
         </main>
       ) : (
         /* ANSICHT 4: SCHMOBBIN BOARD MIT HOST-CAM OBEN LINKS (PC) & TURN-PILLE OBEN RECHTS */

@@ -1,0 +1,396 @@
+/* ==========================================
+   SCHWEBENDER ARCADE- & MUSIK-PUNKT (FAB)
+   ========================================== */
+.arcade-fab-group {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 950;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.arcade-fab-dot {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: 2px solid rgba(56, 189, 248, 0.7);
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+  color: #f8fafc;
+  font-size: 1.35rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 10px 28px rgba(2, 6, 23, 0.7), 0 0 18px rgba(56, 189, 248, 0.35);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.arcade-fab-dot:hover {
+  transform: scale(1.08);
+  border-color: #7dd3fc;
+  box-shadow: 0 12px 32px rgba(2, 6, 23, 0.8), 0 0 24px rgba(56, 189, 248, 0.55);
+}
+
+.arcade-fab-dot.playing {
+  border-color: #22c55e;
+  animation: arcadeFabPulse 2s infinite;
+}
+
+@keyframes arcadeFabPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55), 0 10px 28px rgba(2, 6, 23, 0.7);
+  }
+  70% {
+    box-shadow: 0 0 0 12px rgba(34, 197, 94, 0), 0 10px 28px rgba(2, 6, 23, 0.7);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0), 0 10px 28px rgba(2, 6, 23, 0.7);
+  }
+}
+
+.arcade-fab-quick-pause {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid rgba(34, 197, 94, 0.55);
+  background: rgba(15, 23, 42, 0.92);
+  color: #86efac;
+  font-size: 0.85rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.6);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.arcade-fab-quick-pause:hover {
+  transform: scale(1.08);
+  background: rgba(34, 197, 94, 0.2);
+}
+
+/* ==========================================
+   ARCADE POP-UP MODAL
+   ========================================== */
+.arcade-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(2, 6, 23, 0.74);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.arcade-modal-card {
+  width: min(460px, 95vw);
+  max-height: 92vh;
+  overflow-y: auto;
+  background: linear-gradient(180deg, #0f172a 0%, #0b1120 100%);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 18px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+}
+
+.arcade-modal-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #f8fafc;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.arcade-modal-close {
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.arcade-modal-close:hover {
+  background: rgba(239, 68, 68, 0.3);
+}
+
+/* ==========================================
+   GEMEINSAME STYLES (damit HostPage auch alles stylt)
+   ========================================== */
+.lobby-music-bar {
+  width: 100%;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  box-sizing: border-box;
+}
+
+.lobby-music-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.lobby-track-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lobby-track-sub {
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+
+.lobby-music-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lobby-mini-btn,
+.lobby-play-btn {
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(30, 41, 59, 0.85);
+  color: #e2e8f0;
+  padding: 5px 8px;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.lobby-play-btn {
+  background: #0284c7;
+  border-color: #38bdf8;
+  color: #fff;
+  font-weight: 700;
+}
+
+.lobby-volume-slider {
+  width: 64px;
+  accent-color: #38bdf8;
+}
+
+.lobby-game-tabs {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.lobby-tab-btn {
+  background: rgba(30, 41, 59, 0.8);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 10px;
+  padding: 7px 6px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lobby-tab-btn.active {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: #38bdf8;
+  color: #f8fafc;
+}
+
+.lobby-snake-card {
+  width: 100%;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+}
+
+.lobby-snake-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #f8fafc;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.lobby-snake-board {
+  position: relative;
+  width: 280px;
+  height: 280px;
+  display: grid;
+  grid-template-columns: repeat(15, 1fr);
+  grid-template-rows: repeat(15, 1fr);
+  background: #070b14;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.snake-cell {
+  border: 1px solid rgba(56, 189, 248, 0.04);
+}
+
+.snake-head {
+  background: #38bdf8;
+  border-radius: 3px;
+}
+
+.snake-body {
+  background: #0284c7;
+  border-radius: 2px;
+}
+
+.snake-food {
+  background: #facc15;
+  border-radius: 50%;
+  transform: scale(0.8);
+}
+
+.snake-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.78);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.snake-dpad {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.dpad-btn {
+  width: 44px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  background: rgba(30, 41, 59, 0.9);
+  color: #f8fafc;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.ms-grid {
+  width: 280px;
+  height: 280px;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  gap: 3px;
+}
+
+.ms-cell {
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  background: #1e293b;
+  color: #f8fafc;
+  font-weight: 800;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.ms-cell.revealed {
+  background: #0b1120;
+  border-color: rgba(148, 163, 184, 0.16);
+  color: #38bdf8;
+}
+
+.ms-cell.mine {
+  background: rgba(239, 68, 68, 0.35);
+}
+
+.sudoku9-grid {
+  width: 306px;
+  height: 306px;
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  grid-template-rows: repeat(9, 1fr);
+  background: #070b14;
+  border: 2px solid rgba(56, 189, 248, 0.5);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.sudoku9-cell {
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: transparent;
+  color: #38bdf8;
+  font-weight: 700;
+  font-size: 0.92rem;
+  cursor: pointer;
+  padding: 0;
+}
+
+.sudoku9-cell.fixed {
+  color: #f8fafc;
+  background: rgba(30, 41, 59, 0.45);
+}
+
+.sudoku9-cell.selected {
+  background: rgba(56, 189, 248, 0.28);
+}
+
+.sudoku9-cell.same-num {
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.sudoku9-cell.wrong {
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.2);
+}
+
+.sudoku9-cell.b-right {
+  border-right: 2px solid rgba(56, 189, 248, 0.55);
+}
+
+.sudoku9-cell.b-bottom {
+  border-bottom: 2px solid rgba(56, 189, 248, 0.55);
+}
+
+.sudoku9-numpad {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.sudoku9-num-btn {
+  padding: 8px 0;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: rgba(30, 41, 59, 0.9);
+  color: #f8fafc;
+  font-weight: 800;
+  cursor: pointer;
+}

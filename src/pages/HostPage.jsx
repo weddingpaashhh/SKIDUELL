@@ -6,6 +6,7 @@ import { playSound } from '../utils/sound';
 import { useRoomWebRTC } from '../hooks/useRoomWebRTC';
 import LieGameHost from '../components/LieGameHost';
 import AudioWaveformPlayer from '../components/AudioWaveformPlayer';
+import { ArcadeMusicDock } from '../components/LobbyWaitingRoom';
 import '../styles/HostPage.css';
 
 const PRIMARY_DURATION_MS = 30000;
@@ -59,6 +60,15 @@ export default function HostPage() {
   const [uploadingImage, setUploadingImage] = useState(false);
   const [audioUrl, setAudioUrl] = useState('');
   const [uploadingAudio, setUploadingAudio] = useState(false);
+
+  // Edit-Modal States (Kategorie & Frage bearbeiten)
+  const [editingCategory, setEditingCategory] = useState(null);
+  const [savingCategory, setSavingCategory] = useState(false);
+
+  const [editingQuestion, setEditingQuestion] = useState(null);
+  const [uploadingEditImage, setUploadingEditImage] = useState(false);
+  const [uploadingEditAudio, setUploadingEditAudio] = useState(false);
+  const [savingQuestion, setSavingQuestion] = useState(false);
 
   // WebRTC Kameras (Host-ID: 'host')
   const { localStream: hostStream, remoteStreams, isCamOn: isHostCamOn, toggleCamera: toggleHostCam } = useRoomWebRTC(
@@ -778,6 +788,42 @@ export default function HostPage() {
     await fetchQuestionsAndCategories();
   }
 
+  function openEditCategoryModal(cat) {
+    setEditingCategory({
+      id: cat.id,
+      title: cat.title || '',
+    });
+  }
+
+  async function handleUpdateCategory(e) {
+    e.preventDefault();
+    if (!editingCategory || !editingCategory.title.trim()) {
+      alert('Bitte gib einen Kategorienamen ein!');
+      return;
+    }
+
+    setSavingCategory(true);
+    const { data, error } = await supabase
+      .from('categories')
+      .update({ title: editingCategory.title.trim() })
+      .eq('id', editingCategory.id)
+      .select()
+      .single();
+
+    setSavingCategory(false);
+
+    if (error) {
+      alert('Fehler beim Aktualisieren der Kategorie: ' + error.message);
+      return;
+    }
+
+    if (data) {
+      setCategories((prev) => prev.map((c) => (c.id === data.id ? data : c)));
+    }
+    setEditingCategory(null);
+    await fetchQuestionsAndCategories();
+  }
+
   async function handleDeleteCategory(catId) {
     const { error } = await supabase.from('categories').delete().eq('id', catId);
     if (error) {
@@ -808,6 +854,7 @@ export default function HostPage() {
     const { data } = supabase.storage.from('question-images').getPublicUrl(filePath);
     setImageUrl(data.publicUrl);
     setUploadingImage(false);
+    e.target.value = '';
   }
 
   async function handleQuestionAudioUpload(e) {
@@ -831,6 +878,7 @@ export default function HostPage() {
     const { data } = supabase.storage.from('question-images').getPublicUrl(filePath);
     setAudioUrl(data.publicUrl);
     setUploadingAudio(false);
+    e.target.value = '';
   }
 
   async function handleAddQuestion(e) {
@@ -873,6 +921,103 @@ export default function HostPage() {
     await fetchQuestionsAndCategories();
   }
 
+  function openEditQuestionModal(q) {
+    setEditingQuestion({
+      id: q.id,
+      category_id: q.category_id,
+      points: q.points,
+      question_text: q.question_text || '',
+      answer_text: q.answer_text || '',
+      image_url: q.image_url || '',
+      audio_url: q.audio_url || '',
+    });
+  }
+
+  async function handleEditQuestionImageUpload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploadingEditImage(true);
+    const fileExt = file.name.split('.').pop();
+    const filePath = `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${fileExt}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from('question-images')
+      .upload(filePath, file, { upsert: true });
+
+    if (uploadError) {
+      setUploadingEditImage(false);
+      alert('Fehler beim Bild-Upload: ' + uploadError.message);
+      return;
+    }
+
+    const { data } = supabase.storage.from('question-images').getPublicUrl(filePath);
+    setEditingQuestion((prev) => (prev ? { ...prev, image_url: data.publicUrl } : prev));
+    setUploadingEditImage(false);
+    e.target.value = '';
+  }
+
+  async function handleEditQuestionAudioUpload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploadingEditAudio(true);
+    const fileExt = file.name.split('.').pop();
+    const filePath = `a_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${fileExt}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from('question-images')
+      .upload(filePath, file, { upsert: true });
+
+    if (uploadError) {
+      setUploadingEditAudio(false);
+      alert('Fehler beim Audio-Upload: ' + uploadError.message);
+      return;
+    }
+
+    const { data } = supabase.storage.from('question-images').getPublicUrl(filePath);
+    setEditingQuestion((prev) => (prev ? { ...prev, audio_url: data.publicUrl } : prev));
+    setUploadingEditAudio(false);
+    e.target.value = '';
+  }
+
+  async function handleUpdateQuestion(e) {
+    e.preventDefault();
+    if (!editingQuestion) return;
+    if (!editingQuestion.question_text.trim() || !editingQuestion.answer_text.trim()) {
+      alert('Bitte Frage und richtige Antwort ausfüllen!');
+      return;
+    }
+
+    setSavingQuestion(true);
+    const { data, error } = await supabase
+      .from('questions')
+      .update({
+        category_id: editingQuestion.category_id,
+        points: Number(editingQuestion.points),
+        question_text: editingQuestion.question_text.trim(),
+        answer_text: editingQuestion.answer_text.trim(),
+        image_url: editingQuestion.image_url.trim() || null,
+        audio_url: editingQuestion.audio_url.trim() || null,
+      })
+      .eq('id', editingQuestion.id)
+      .select()
+      .single();
+
+    setSavingQuestion(false);
+
+    if (error) {
+      alert('Fehler beim Aktualisieren der Frage: ' + error.message);
+      return;
+    }
+
+    if (data) {
+      setQuestions((prev) => prev.map((q) => (q.id === data.id ? data : q)));
+    }
+    setEditingQuestion(null);
+    await fetchQuestionsAndCategories();
+  }
+
   async function handleDeleteQuestion(id) {
     const { error } = await supabase.from('questions').delete().eq('id', id);
     if (error) {
@@ -885,22 +1030,25 @@ export default function HostPage() {
 
   if (!room) return <div className="host-layout">Lade Raum {code}...</div>;
 
-  if (room.game_mode === 'lie_game') {
+ if (room.game_mode === 'lie_game') {
     return (
-      <LieGameHost
-        room={room}
-        setRoom={setRoom}
-        players={players}
-        setPlayers={setPlayers}
-        profile={profile}
-        soundEnabled={soundEnabled}
-        hostStream={hostStream}
-        remoteStreams={remoteStreams}
-        isHostCamOn={isHostCamOn}
-        toggleHostCam={toggleHostCam}
-        kickPlayer={kickPlayer}
-        endGameAndSaveStats={endGameAndSaveStats}
-      />
+      <>
+        <LieGameHost
+          room={room}
+          setRoom={setRoom}
+          players={players}
+          setPlayers={setPlayers}
+          profile={profile}
+          soundEnabled={soundEnabled}
+          hostStream={hostStream}
+          remoteStreams={remoteStreams}
+          isHostCamOn={isHostCamOn}
+          toggleHostCam={toggleHostCam}
+          kickPlayer={kickPlayer}
+          endGameAndSaveStats={endGameAndSaveStats}
+        />
+        <ArcadeMusicDock />
+      </>
     );
   }
 
@@ -1188,11 +1336,24 @@ export default function HostPage() {
           <div className="editor-categories-grid">
             {categories.map((cat) => (
               <div key={cat.id} className="editor-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                   <h3 style={{ color: '#38bdf8' }}>{cat.title}</h3>
-                  <button onClick={() => handleDeleteCategory(cat.id)} className="btn-delete-small">
-                    Kat. löschen
-                  </button>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <button
+                      type="button"
+                      onClick={() => openEditCategoryModal(cat)}
+                      className="btn-edit-small"
+                    >
+                      ✏️ Bearbeiten
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteCategory(cat.id)}
+                      className="btn-delete-small"
+                    >
+                      Kat. löschen
+                    </button>
+                  </div>
                 </div>
                 {questions
                   .filter((q) => q.category_id === cat.id && BASE_TIERS.includes(q.points))
@@ -1200,9 +1361,22 @@ export default function HostPage() {
                     <div key={q.id} className="editor-question-item">
                       <div className="editor-question-top">
                         <span>{q.points} / {q.points * 2} Pkt.</span>
-                        <button onClick={() => handleDeleteQuestion(q.id)} className="btn-delete-small">
-                          Löschen
-                        </button>
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          <button
+                            type="button"
+                            onClick={() => openEditQuestionModal(q)}
+                            className="btn-edit-small"
+                          >
+                            ✏️ Bearbeiten
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteQuestion(q.id)}
+                            className="btn-delete-small"
+                          >
+                            Löschen
+                          </button>
+                        </div>
                       </div>
                       <p>{q.question_text}</p>
                       {q.image_url && (
@@ -1494,12 +1668,12 @@ export default function HostPage() {
             )}
 
             {activeQuestion.audio_url && (
-  <AudioWaveformPlayer
-    src={activeQuestion.audio_url}
-    roomId={room.id}
-    isHost={true}
-  />
-)}
+              <AudioWaveformPlayer
+                src={activeQuestion.audio_url}
+                roomId={room.id}
+                isHost={true}
+              />
+            )}
             <div className="schmobbin-q-body">{activeQuestion.question_text}</div>
 
             {room.status === 'reveal' ? (
@@ -1599,6 +1773,225 @@ export default function HostPage() {
               </>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Bearbeiten-Pop-up für Kategorien */}
+      {editingCategory && (
+        <div className="question-overlay" onClick={() => setEditingCategory(null)}>
+          <form
+            className="editor-card edit-modal-card"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleUpdateCategory}
+          >
+            <div className="edit-modal-header">
+              <h3>✏️ Kategorie bearbeiten</h3>
+              <button
+                type="button"
+                className="btn-delete-small"
+                onClick={() => setEditingCategory(null)}
+              >
+                ✕
+              </button>
+            </div>
+
+            <input
+              placeholder="Kategoriename..."
+              value={editingCategory.title}
+              onChange={(e) =>
+                setEditingCategory((prev) => ({ ...prev, title: e.target.value }))
+              }
+              autoFocus
+            />
+
+            <div className="edit-modal-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setEditingCategory(null)}
+              >
+                Abbrechen
+              </button>
+              <button
+                type="submit"
+                disabled={savingCategory}
+                style={{ background: '#22c55e', color: '#052e16', padding: '10px 16px' }}
+              >
+                {savingCategory ? 'Speichert...' : 'Änderungen speichern'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Bearbeiten-Pop-up für Fragen & Zitate inkl. Bild & Audio */}
+      {editingQuestion && (
+        <div className="question-overlay" onClick={() => setEditingQuestion(null)}>
+          <form
+            className="editor-card edit-modal-card"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleUpdateQuestion}
+          >
+            <div className="edit-modal-header">
+              <h3>✏️ Frage / Zitat bearbeiten</h3>
+              <button
+                type="button"
+                className="btn-delete-small"
+                onClick={() => setEditingQuestion(null)}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="editor-select-row">
+              <select
+                value={editingQuestion.category_id}
+                onChange={(e) =>
+                  setEditingQuestion((prev) => ({ ...prev, category_id: e.target.value }))
+                }
+              >
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.title}</option>
+                ))}
+              </select>
+              <select
+                value={editingQuestion.points}
+                onChange={(e) =>
+                  setEditingQuestion((prev) => ({ ...prev, points: Number(e.target.value) }))
+                }
+                style={{ maxWidth: '175px' }}
+              >
+                {BASE_TIERS.map((p) => (
+                  <option key={p} value={p}>
+                    Stufe {p / 100} ({p} / {p * 2} Pkt.)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <textarea
+              rows={3}
+              placeholder="Frage oder Zitat eingeben..."
+              value={editingQuestion.question_text}
+              onChange={(e) =>
+                setEditingQuestion((prev) => ({ ...prev, question_text: e.target.value }))
+              }
+            />
+
+            <div className="editor-image-upload-row">
+              <label className="editor-upload-label">
+                {uploadingEditImage
+                  ? 'Lädt hoch...'
+                  : editingQuestion.image_url
+                  ? '🖼️ Bild ersetzen'
+                  : '🖼️ Bild hochladen'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleEditQuestionImageUpload}
+                  disabled={uploadingEditImage}
+                  style={{ display: 'none' }}
+                />
+              </label>
+              <input
+                placeholder="...oder Bild-URL einfügen (optional)"
+                value={editingQuestion.image_url}
+                onChange={(e) =>
+                  setEditingQuestion((prev) => ({ ...prev, image_url: e.target.value }))
+                }
+                style={{ flex: 1, minWidth: '180px' }}
+              />
+              {editingQuestion.image_url && (
+                <>
+                  <img
+                    src={editingQuestion.image_url}
+                    alt="Vorschau"
+                    className="editor-thumb-preview"
+                  />
+                  <button
+                    type="button"
+                    className="btn-delete-small"
+                    title="Bild entfernen"
+                    onClick={() =>
+                      setEditingQuestion((prev) => ({ ...prev, image_url: '' }))
+                    }
+                  >
+                    ✕
+                  </button>
+                </>
+              )}
+            </div>
+
+            <div className="editor-image-upload-row">
+              <label className="editor-upload-label">
+                {uploadingEditAudio
+                  ? 'Lädt Audio...'
+                  : editingQuestion.audio_url
+                  ? '🎵 Audio ersetzen'
+                  : '🎵 Audio (MP3/WAV) hochladen'}
+                <input
+                  type="file"
+                  accept="audio/*"
+                  onChange={handleEditQuestionAudioUpload}
+                  disabled={uploadingEditAudio}
+                  style={{ display: 'none' }}
+                />
+              </label>
+              <input
+                placeholder="...oder Audio-URL einfügen (optional)"
+                value={editingQuestion.audio_url}
+                onChange={(e) =>
+                  setEditingQuestion((prev) => ({ ...prev, audio_url: e.target.value }))
+                }
+                style={{ flex: 1, minWidth: '180px' }}
+              />
+              {editingQuestion.audio_url && (
+                <button
+                  type="button"
+                  className="btn-delete-small"
+                  title="Audio entfernen"
+                  onClick={() =>
+                    setEditingQuestion((prev) => ({ ...prev, audio_url: '' }))
+                  }
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
+            {editingQuestion.audio_url && (
+              <audio
+                controls
+                src={editingQuestion.audio_url}
+                style={{ width: '100%', height: '38px' }}
+              />
+            )}
+
+            <input
+              placeholder="Richtige Antwort (nur für dich als Host sichtbar)"
+              value={editingQuestion.answer_text}
+              onChange={(e) =>
+                setEditingQuestion((prev) => ({ ...prev, answer_text: e.target.value }))
+              }
+            />
+
+            <div className="edit-modal-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setEditingQuestion(null)}
+              >
+                Abbrechen
+              </button>
+              <button
+                type="submit"
+                disabled={savingQuestion || uploadingEditImage || uploadingEditAudio}
+                style={{ background: '#38bdf8', color: '#082f49', padding: '10px 16px' }}
+              >
+                {savingQuestion ? 'Speichert...' : 'Änderungen speichern'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
